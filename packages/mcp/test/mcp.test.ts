@@ -84,12 +84,10 @@ function context(): ToolContext {
 
 function contextWithWorkerKeystore(): ToolContext {
   const dir = mkdtempSync(join(tmpdir(), "aegispq-mcp-ks-"));
-  // Seed corresponding to WORKER ("GAAAAA...WHF" = all-zero 32-byte Ed25519 seed -> public key matches? Use Keypair.fromRawEd25519Seed!).
-  // Use raw 32-byte seed 0x01.. and write matching public key into state.json.
-  const seed = Buffer.alloc(32, 7);
+  const kp = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 7));
   writeFileSync(
     join(dir, "worker.json"),
-    JSON.stringify({ publicKey: WORKER, secretKey: seed.toString("hex") }),
+    JSON.stringify({ publicKey: kp.publicKey(), secretKey: Buffer.from(kp.rawSecretKey()).toString("hex") }),
   );
   return {
     network: "testnet",

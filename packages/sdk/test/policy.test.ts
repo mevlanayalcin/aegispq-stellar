@@ -427,4 +427,22 @@ describe("settlement policy: budget", () => {
     expect(decision.allowed).toBe(true);
     expect(remainingAfter(vault({ spent: 8n * XLM }), 2n * XLM)).toBe(0n);
   });
+
+  it("denies settlements when no session is registered (SessionNotFound)", () => {
+    const decision = evaluateSettlement(
+      {
+        worker: WORKER_A,
+        merchant: MERCHANT,
+        invoiceId: 1n,
+        token: TOKEN,
+        amount: 2n * XLM,
+      },
+      context({ session: null }),
+    );
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) {
+      expect(decision.code).toBe("SessionNotFound");
+      expect(decision.numeric).toBe(13);
+    }
+  });
 });

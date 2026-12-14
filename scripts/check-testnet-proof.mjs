@@ -243,7 +243,13 @@ async function checkSingleTxOnline({ hash, expectedLedger, deepCheckVault, expec
         reason: `RPC ledger mismatch for ${hash}: chain=${result.ledger}, proof.json=${expectedLedger}`,
       };
     }
-    if (deepCheckVault && result.envelopeXdr) {
+    if (deepCheckVault) {
+      if (typeof result.envelopeXdr !== "string" || result.envelopeXdr.length === 0) {
+        return {
+          state: "fail",
+          reason: `RPC response missing envelopeXdr for deep vault check on ${hash}`,
+        };
+      }
       const matchesVault = await verifyEnvelopeInvokesVault(result.envelopeXdr, deepCheckVault);
       if (!matchesVault) {
         return {
@@ -251,8 +257,18 @@ async function checkSingleTxOnline({ hash, expectedLedger, deepCheckVault, expec
           reason: `RPC envelopeXdr for ${hash} does not invoke settle_invoice on vault ${deepCheckVault}`,
         };
       }
-    }
-    if (deepCheckVault && expectedFee && result.resultXdr) {
+      if (!expectedFee) {
+        return {
+          state: "fail",
+          reason: `proof.json missing expected workerAFeeStroops for deep fee check on ${hash}`,
+        };
+      }
+      if (typeof result.resultXdr !== "string" || result.resultXdr.length === 0) {
+        return {
+          state: "fail",
+          reason: `RPC response missing resultXdr for deep fee check on ${hash}`,
+        };
+      }
       const { xdr } = await import("@stellar/stellar-sdk");
       const txRes = xdr.TransactionResult.fromXDR(result.resultXdr, "base64");
       const chainFee = txRes.feeCharged.toString();
@@ -313,13 +329,31 @@ async function checkSingleTxOnline({ hash, expectedLedger, deepCheckVault, expec
         reason: `Horizon ledger mismatch for ${hash}: chain=${horizonTx.ledger}, proof.json=${expectedLedger}`,
       };
     }
-    if (deepCheckVault && expectedFee && String(horizonTx.fee_charged) !== expectedFee) {
-      return {
-        state: "fail",
-        reason: `Horizon fee_charged mismatch for ${hash}: chain=${horizonTx.fee_charged}, proof.json=${expectedFee}`,
-      };
-    }
-    if (deepCheckVault && typeof horizonTx.envelope_xdr === "string") {
+    if (deepCheckVault) {
+      if (!expectedFee) {
+        return {
+          state: "fail",
+          reason: `proof.json missing expected workerAFeeStroops for deep fee check on ${hash}`,
+        };
+      }
+      if (horizonTx.fee_charged === undefined || horizonTx.fee_charged === null) {
+        return {
+          state: "fail",
+          reason: `Horizon response missing fee_charged for deep fee check on ${hash}`,
+        };
+      }
+      if (String(horizonTx.fee_charged) !== expectedFee) {
+        return {
+          state: "fail",
+          reason: `Horizon fee_charged mismatch for ${hash}: chain=${horizonTx.fee_charged}, proof.json=${expectedFee}`,
+        };
+      }
+      if (typeof horizonTx.envelope_xdr !== "string" || horizonTx.envelope_xdr.length === 0) {
+        return {
+          state: "fail",
+          reason: `Horizon response missing envelope_xdr for deep vault check on ${hash}`,
+        };
+      }
       const matchesVault = await verifyEnvelopeInvokesVault(horizonTx.envelope_xdr, deepCheckVault);
       if (!matchesVault) {
         return {

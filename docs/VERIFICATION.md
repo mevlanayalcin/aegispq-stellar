@@ -14,7 +14,7 @@ stellar 30.0.1 (f2a7b74175c34585f3b30a1abf42a2d41cbcc390)
 target wasm32v1-none installed
 ```
 
-All contract WASM builds and tests ran with `stellar` installed on `PATH`. On a cold Cargo cache, run `cargo fetch --locked` once before running `cargo test --workspace --offline`.
+All contract WASM builds and tests ran with `stellar` installed on `PATH`. On a cold Cargo cache, run `cargo fetch --locked` once before running `cargo test --workspace --offline`. Verification artifacts (`evidence/local/verification.json` and `evidence/local/bench.json`) follow a deterministic two-commit pattern: `verification.json` records the `gitSha` of the tested code commit immediately preceding the evidence commit whose diff modifies only `evidence/local/*` and `apps/web/public/data/local-benchmark.json`.
 
 ## Contract tests
 
@@ -59,8 +59,8 @@ parses `docs/THREAT_MODEL.md` and fails if a named Rust test function is absent.
 ## TypeScript tests
 
 ```
-npm test -w @aegispq/sdk    # 5 files, 45 tests
-npm test -w @aegispq/cli    # 1 file, 10 tests
+npm test -w @aegispq/sdk    # 6 files, 47 tests
+npm test -w @aegispq/cli    # 1 file, 11 tests
 npm test -w @aegispq/mcp    # 1 file, 13 tests
 npm test -w @aegispq/web    # 1 file, 5 tests
 ```
@@ -74,7 +74,7 @@ All passed. The SDK suite covers:
 - Owner authorization entry: both factors present, no delegate smuggling.
 - Muxed `None` vs `Some(0)` and `u64::MAX`.
 - Duplicate receipt detection.
-- Policy vertical slice (19 policy cases).
+- Policy vertical slice (20 policy cases + unfunded-source RPC read test).
 
 ## Build
 
@@ -84,7 +84,7 @@ npm run build
 ```
 
 Both PASS. `npm run build` emits `packages/*/dist` and `apps/web/dist`
-(683 modules, `dist/assets/index-*.js` 812.36 kB / 190.71 kB gzip).
+(683 modules, `dist/assets/index-*.js` 812.41 kB / 190.72 kB gzip).
 
 ## wasm
 
@@ -164,9 +164,10 @@ aegispq receipt --merchant C... --vault C... --invoice 1 --state state.json
 
 ## Edge cases and risks
 
-- **Live Testnet contracts & RPC retention.** Deployed contracts run on Stellar Testnet with zero-value Testnet XLM. Soroban Testnet RPC retains ~120,959 ledgers (~7 days) and Testnet resets periodically; `./tests/verify_judges.sh` and `scripts/collect-evidence.mjs` verify `evidence/testnet/proof.json` locally first, then dynamically look up `workerATxHash` on Soroban Testnet RPC with automatic Horizon Testnet archival fallback (`https://horizon-testnet.stellar.org`), reporting `SKIPPED` (never `PASS` or false `FAIL`) if both endpoints report `NOT_FOUND`/404, are unreachable, or `AEGISPQ_OFFLINE=1` is set.
+- **Live Testnet contracts & RPC retention.** Deployed contracts run on Stellar Testnet with zero-value Testnet XLM. Soroban Testnet RPC retains ~120,959 ledgers (~7 days) and Testnet resets periodically; `./tests/verify_judges.sh` and `scripts/collect-evidence.mjs` verify `evidence/testnet/proof.json` locally first, then dynamically look up all 24 committed transactions on Soroban Testnet RPC (plus a fail-closed deep envelope and fee verification on `workerATxHash`) with automatic Horizon Testnet archival fallback (`https://horizon-testnet.stellar.org`), reporting `SKIPPED` (never `PASS` or false `FAIL`) if both endpoints report `NOT_FOUND`/404, are unreachable, or `AEGISPQ_OFFLINE=1` is set.
+- **Self-check & ledger timestamp offset.** `node scripts/testnet_prove.mjs --self-check` validates `SimulationResult` error-code parsing across both single-line and multi-line formats. Committed `evidence/testnet/proof.json` captures `generatedAt` immediately after `execute_upgrade` (~1s ahead/behind validator close time depending on local NTP clock sync relative to Testnet).
 - **Offline fixture.** `tests/fixtures/state.json` is Testnet-shaped and marked as a fixture for deterministic CI dry-runs.
 - **Browser mirror.** `apps/web` runs the same `@aegispq/sdk` policy evaluator locally, while the Soroban contract re-checks every condition on-chain.
 - **Protocol 30 dependency.** Contracts pin `soroban-sdk = "=30.0.0"`; the wasm build requires `stellar-cli >= 30.0.0`.
-- **Receipts belong to `settle_invoice`.** A malicious merchant could refuse to record a receipt, and direct SAC `transfer` invocations via root or CAP-71 `__check_auth` mark the invoice `Paid` inside `aegis-vault` without invoking `aegis-merchant::record_receipt` or emitting `InvoiceSettled`. Recovery assumes settlement went through `settle_invoice`.
+- **Receipts belong to `settle_invoice`.** A malicious merchant could refuse to record a receipt, and direct SAC `transfer` invocations via root or CAP-71 `__check_auth` mark the invoice `Paid` inside `aegis-vault` without invoking `aegis-merchant::record_receipt` or emitting `InvoiceSettled` / `ReceiptRecorded`. Recovery assumes settlement went through `settle_invoice`.
 - **Dependency security triage (`npm audit`).** `npm audit --omit=dev` reports **0** production vulnerabilities. The 7 advisories reported during `npm install` (`vitest`, `@vitest/mocker`, `tinypool`, `vite`, `vite-node`, `esbuild`, `tsx`) belong exclusively to dev/test tooling and are never shipped in built contract/SDK runtime bundles.

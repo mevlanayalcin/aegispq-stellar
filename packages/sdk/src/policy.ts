@@ -86,19 +86,23 @@ export function evaluateSettlement(
 ): PolicyDecision {
   const { invoice, session, vault } = context;
 
-  if (session) {
-    if (session.revoked) {
-      return deny("SessionRevoked", `session for ${session.delegate} is revoked`);
-    }
-    if (session.frozen) {
-      return deny("SessionFrozen", `session for ${session.delegate} is frozen`);
-    }
-    if (context.ledgerSequence > session.expiryLedger) {
-      return deny(
-        "SessionExpired",
-        `session expired at ledger ${session.expiryLedger}, current ledger is ${context.ledgerSequence}`,
-      );
-    }
+  if (!session) {
+    return deny(
+      "SessionNotFound",
+      `no active session registered for ${request.worker}`,
+    );
+  }
+  if (session.revoked) {
+    return deny("SessionRevoked", `session for ${session.delegate} is revoked`);
+  }
+  if (session.frozen) {
+    return deny("SessionFrozen", `session for ${session.delegate} is frozen`);
+  }
+  if (context.ledgerSequence > session.expiryLedger) {
+    return deny(
+      "SessionExpired",
+      `session expired at ledger ${session.expiryLedger}, current ledger is ${context.ledgerSequence}`,
+    );
   }
 
   if (!invoice) {
@@ -147,45 +151,42 @@ export function evaluateSettlement(
     );
   }
 
-  let windowSpent = 0n;
-  if (session) {
-    if (!invoice.agents.includes(request.worker)) {
-      return deny(
-        "AgentNotAuthorizedForInvoice",
-        `${request.worker} is not an agent on invoice (${request.merchant}, ${request.invoiceId})`,
-      );
-    }
-    if (!session.allowedTokens.includes(request.token)) {
-      return deny("TokenNotAllowed", `${request.token} is not on the session token allowlist`);
-    }
-    if (!session.allowedDestinations.includes(request.merchant)) {
-      return deny(
-        "DestinationNotAllowed",
-        `${request.merchant} is not on the session destination allowlist`,
-      );
-    }
-    if (request.amount > session.perTxCap) {
-      return deny(
-        "PerTxCapExceeded",
-        `amount ${request.amount} is above the per transaction cap ${session.perTxCap}`,
-      );
-    }
-    if (request.amount > vault.highValueThreshold) {
-      return deny(
-        "HighValueRequiresRoot",
-        `amount ${request.amount} is above the high value threshold ${vault.highValueThreshold}; a delegate may not move it`,
-      );
-    }
-    windowSpent =
-      context.now >= session.windowStart + EPOCH_WINDOW_SECS
-        ? 0n
-        : session.windowSpent;
-    if (windowSpent + request.amount > session.epochLimit) {
-      return deny(
-        "EpochLimitExceeded",
-        `window already spent ${windowSpent} of ${session.epochLimit}; this payment would exceed it`,
-      );
-    }
+  if (!invoice.agents.includes(request.worker)) {
+    return deny(
+      "AgentNotAuthorizedForInvoice",
+      `${request.worker} is not an agent on invoice (${request.merchant}, ${request.invoiceId})`,
+    );
+  }
+  if (!session.allowedTokens.includes(request.token)) {
+    return deny("TokenNotAllowed", `${request.token} is not on the session token allowlist`);
+  }
+  if (!session.allowedDestinations.includes(request.merchant)) {
+    return deny(
+      "DestinationNotAllowed",
+      `${request.merchant} is not on the session destination allowlist`,
+    );
+  }
+  if (request.amount > session.perTxCap) {
+    return deny(
+      "PerTxCapExceeded",
+      `amount ${request.amount} is above the per transaction cap ${session.perTxCap}`,
+    );
+  }
+  if (request.amount > vault.highValueThreshold) {
+    return deny(
+      "HighValueRequiresRoot",
+      `amount ${request.amount} is above the high value threshold ${vault.highValueThreshold}; a delegate may not move it`,
+    );
+  }
+  const windowSpent =
+    context.now >= session.windowStart + EPOCH_WINDOW_SECS
+      ? 0n
+      : session.windowSpent;
+  if (windowSpent + request.amount > session.epochLimit) {
+    return deny(
+      "EpochLimitExceeded",
+      `window already spent ${windowSpent} of ${session.epochLimit}; this payment would exceed it`,
+    );
   }
 
   if (vault.spent + request.amount > vault.budget) {

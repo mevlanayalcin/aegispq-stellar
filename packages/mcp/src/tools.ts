@@ -44,7 +44,7 @@ export interface ToolContext {
   state?: string;
   /** Hard ceiling this server will submit, independent of the session cap. */
   maxPerTx?: bigint;
-  /** Funded account used as the source for read-only simulations. */
+  /** Optional account used as the source for read-only simulations (defaults to ephemeral). */
   sourceSecret?: string;
 }
 
@@ -152,9 +152,8 @@ function sourceKeypair(ctx: ToolContext): Keypair {
     ) as { secretKey: string };
     return Keypair.fromRawEd25519Seed(Buffer.from(file.secretKey, "hex"));
   }
-  throw new Error(
-    "RPC reads need a funded source account: set AEGISPQ_SOURCE_SECRET or AEGISPQ_KEYSTORE",
-  );
+  // Read-only simulations do not require an on-ledger funded source account.
+  return Keypair.random();
 }
 
 function client(ctx: ToolContext, key: Keypair): SorobanClient {

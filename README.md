@@ -9,8 +9,9 @@ worker sessions (`per_tx_cap`, fixed 24h `epoch_limit`, allowlists,
 `expiry_ledger`, and immediate `freeze_session` / `revoke_session`). On live
 Testnet, worker accounts settle via `settle_invoice` using worker
 `sorobanCredentialsAddress` signatures checked against those vault-stored session
-policies (and `settle_invoice` writes the merchant receipt + emits
-`InvoiceSettled`); CAP-71 `SorobanCredentials::AddressWithDelegates` delegation
+policies (with `settle_invoice` emitting `InvoiceSettled` and invoking
+`aegis-merchant::record_receipt`, which writes the receipt and emits
+`ReceiptRecorded`); CAP-71 `SorobanCredentials::AddressWithDelegates` delegation
 in `__check_auth` is also implemented and unit-tested for direct delegated
 token transfers. Two workers may race; exactly one debit survives.
 
@@ -30,12 +31,12 @@ It is enforced in the contract, not in a server:
   transaction hash are not identity.
 - `settle_invoice` checks `AlreadyPaid` before it touches a token; a rejected
   invocation rolls back every write.
-- When settled through `settle_invoice`, the merchant contract records a
-  write-once receipt keyed by `(payer_vault, invoice_id)` and emits
-  `InvoiceSettled`, so a worker that lost the response can recover finality.
-  Direct SAC `transfer` paths authorized via root or CAP-71 `__check_auth` mark
-  the invoice `Paid` inside `aegis-vault` without invoking `record_receipt` or
-  emitting `InvoiceSettled`.
+- When settled through `settle_invoice`, `aegis-vault` emits `InvoiceSettled` and
+  calls `aegis-merchant::record_receipt`, which stores a write-once receipt keyed
+  by `(payer_vault, invoice_id)` and emits `ReceiptRecorded`, so a worker that
+  lost the response can recover finality. Direct SAC `transfer` paths authorized
+  via root or CAP-71 `__check_auth` mark the invoice `Paid` inside `aegis-vault`
+  without invoking `record_receipt` or emitting `InvoiceSettled` / `ReceiptRecorded`.
 - A duplicate bundle is refused by `assertOneDebitPerInvoice` in the SDK and by
   the contract's own state.
 
@@ -85,7 +86,7 @@ For the reviewer matrix:
 Latest verified run (with live Testnet RPC + committed `evidence/testnet/proof.json`, `16 PASS, 0 FAIL, 0 SKIPPED`):
 
 - 44 contract tests (`aegis-vault` 31, `aegis-merchant` 5, `aegis-fleet` 8) + `cargo clippy --all-targets -- -D warnings` clean
-- 73 TypeScript tests (`@aegispq/sdk` 45, `@aegispq/cli` 10, `@aegispq/mcp` 13, `@aegispq/web` 5) + `threat-matrix.mjs` 21/21
+- 76 TypeScript tests (`@aegispq/sdk` 47, `@aegispq/cli` 11, `@aegispq/mcp` 13, `@aegispq/web` 5) + `threat-matrix.mjs` 21/21
 - All 3 release WASMs (`vault` 38,871 B, `merchant` 6,864 B, `fleet` 14,707 B) uploaded, deployed and exercised live on Stellar Testnet Protocol 30 (`24` transactions verified)
 - Soroban Testnet RPC retains ~120,959 ledgers (~7 days); `verify_judges.sh` dynamically reads `evidence/testnet/proof.json`, verifies all 24 transactions on Soroban RPC (plus deep XDR check on `workerATxHash`), falls back to Horizon Testnet (`horizon-testnet.stellar.org/transactions/<hash>`), and reports `SKIPPED` (never `PASS` or false `FAIL`) if both endpoints have expired or Testnet resets or `AEGISPQ_OFFLINE=1` is set.
 
@@ -165,18 +166,19 @@ second distinct invoice. The TypeScript mirror reaches the same verdict in
 - Signed message: `"AegisPQ:auth:v1" ‖ level_tag ‖ signature_payload`.
 - Second factor: Ed25519 or secp256r1, always required for root actions. There is
   no OR-mode code path.
-- Delegate sessions are enforced by the vault; the MCP server additionally caps
-  every submission with its own per-transaction ceiling.
+- Delegate sessions are enforced by the vault; when `AEGISPQ_MAX_PER_TX` is set,
+  the MCP server additionally rejects submissions above that per-transaction
+  ceiling.
 
 ## Verification and evidence
 
 - `cargo test --workspace --offline` — 44 tests (31 vault, 5 merchant, 8 fleet).
 - `docs/THREAT_MODEL.md` — 21 threats, each naming a test that exists; checked by
   `node tests/threat-matrix.mjs`.
-- `packages/sdk` — 45 vitest tests, including ML-DSA 44/65/87 roundtrips, the
+- `packages/sdk` — 47 vitest tests, including ML-DSA 44/65/87 roundtrips, the
   pinned domain vector, the auth-message vector, muxed `None` vs `0`, duplicate
-  receipts, `SessionFrozen` vs `AlreadyPaid` error ordering, and Ed25519 verification of owner authorization entries.
-- `packages/cli` — 10 tests, `packages/mcp` — 13 tests, `apps/web` — 5 tests.
+  receipts, `SessionFrozen` vs `AlreadyPaid` error ordering, `SessionNotFound` missing-session handling, unfunded-source RPC read simulation, and Ed25519 verification of owner authorization entries.
+- `packages/cli` — 11 tests, `packages/mcp` — 13 tests, `apps/web` — 5 tests.
 - `evidence/local/verification.json` — machine-readable record of the commands
   and their real output. A SKIPPED item is an environment gap, never a pass.
 

@@ -1,6 +1,9 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Address, Networks, StrKey, TransactionBuilder, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { parseArgs, UsageError } from "../src/args.js";
 import { dispatch } from "../src/index.js";
@@ -234,5 +237,104 @@ describe("receipts", () => {
     await expect(
       dispatch(["verify-receipt", "--file", path, "--json"]),
     ).rejects.toThrow(/duplicate debit/);
+  });
+});
+
+describe("live RPC read with unfunded ephemeral source", () => {
+  it("runs inspect and receipt without --state or --keystore", async () => {
+    const validVault = StrKey.encodeContract(Buffer.alloc(32, 1));
+    const validMerchant = StrKey.encodeContract(Buffer.alloc(32, 2));
+    const validToken = StrKey.encodeContract(Buffer.alloc(32, 3));
+    const sym = (k: string, val: xdr.ScVal) =>
+      new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(k), val });
+    const stateScVal = xdr.ScVal.scvMap([
+      sym("budget", nativeToScVal(100_000_000n, { type: "i128" })),
+      sym("high_value_threshold", nativeToScVal(50_000_000n, { type: "i128" })),
+      sym("ledger_sequence", nativeToScVal(100, { type: "u32" })),
+      sym("ledger_timestamp", nativeToScVal(1_700_000_000n, { type: "u64" })),
+      sym("root_level", nativeToScVal(2, { type: "u32" })),
+      sym("spent", nativeToScVal(20_000_000n, { type: "i128" })),
+      sym("token", Address.fromString(validToken).toScVal()),
+    ]).toXDR("base64");
+    const remainingScVal = nativeToScVal(80_000_000n, { type: "i128" }).toXDR("base64");
+    const modeScVal = nativeToScVal("ExternalRef", { type: "symbol" }).toXDR("base64");
+    const receiptScVal = xdr.ScVal.scvMap([
+      sym("amount", nativeToScVal(20_000_000n, { type: "i128" })),
+      sym("first_seen_at", nativeToScVal(1_700_000_000n, { type: "u64" })),
+      sym("invoice_id", nativeToScVal(1n, { type: "u64" })),
+      sym("token", Address.fromString(validToken).toScVal()),
+    ]).toXDR("base64");
+
+    const server = createServer((req, res) => {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (c) => {
+        body += c;
+      });
+      req.on("end", () => {
+        const rpcReq = JSON.parse(body) as { id: number; method: string; params: { transaction: string } };
+        if (rpcReq.method !== "simulateTransaction") {
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        const parsed = TransactionBuilder.fromXDR(rpcReq.params.transaction, Networks.TESTNET);
+        const op = parsed.operations[0] as { func?: { value?: { functionName?: { bytes?: Uint8Array } } } };
+        const fn = Buffer.from(op?.func?.value?.functionName?.bytes ?? []).toString("utf8");
+        const map: Record<string, string> = {
+          get_state: stateScVal,
+          get_remaining: remainingScVal,
+          get_executable_mode: modeScVal,
+          get_receipt: receiptScVal,
+        };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: rpcReq.id,
+            result: {
+              latestLedger: 123,
+              minResourceFee: "100",
+              results: [{ xdr: map[fn] ?? xdr.ScVal.scvVoid().toXDR("base64"), auth: [] }],
+            },
+          }),
+        );
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const rpcUrl = `http://127.0.0.1:${port}`;
+    try {
+      const inspected = await dispatch(["inspect", "--vault", validVault, "--rpc", rpcUrl, "--json"]);
+      expect(inspected.exitCode).toBe(0);
+      expect(inspected.payload).toMatchObject({
+        vault: validVault,
+        budget: "100000000",
+        spent: "20000000",
+        remaining: "80000000",
+        executableMode: "ExternalRef",
+      });
+
+      const rec = await dispatch([
+        "receipt",
+        "--merchant",
+        validMerchant,
+        "--vault",
+        validVault,
+        "--invoice",
+        "1",
+        "--rpc",
+        rpcUrl,
+        "--json",
+      ]);
+      expect(rec.exitCode).toBe(0);
+      expect(rec.payload).toMatchObject({
+        invoiceId: "1",
+        amount: "20000000",
+      });
+    } finally {
+      server.close();
+    }
   });
 });

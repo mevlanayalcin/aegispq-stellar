@@ -79,7 +79,8 @@ export class SorobanClient {
 
   /** Simulate a read-only call and return its return value. */
   async read(call: ContractCall): Promise<xdr.ScVal> {
-    const account = await this.server.getAccount(this.source.publicKey());
+    // Soroban simulations do not consume a sequence number or require an on-ledger source account.
+    const account = new Account(this.source.publicKey(), "0");
     const tx = new TransactionBuilder(account, {
       fee: "1000000",
       networkPassphrase: this.config.passphrase,
