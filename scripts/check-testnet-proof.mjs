@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * Verifies committed Stellar Testnet proof & benchmark integrity (--offline)
- * and, when online, confirms the settle transaction in proof.json against live
- * Soroban Testnet RPC with automatic Horizon Testnet archival fallback (--live).
+ * and, when online, confirms every recorded transaction in proof.json against
+ * live Soroban Testnet RPC with automatic Horizon Testnet archival fallback (--live).
  *
  * Exit codes:
  *   0 - verification passed
  *   1 - committed proof/benchmark integrity check failed (tamper / mismatch)
  *   2 - live chain verification failed (explicit FAILED status or field mismatch)
- *   3 - live chain check skipped (offline mode, network unreachable, or retention expired)
+ *   3 - live chain check skipped (offline mode, network unreachable/rate-limited, or retention expired)
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -206,6 +206,139 @@ async function verifyEnvelopeInvokesVault(envelopeXdr, vaultId) {
   return false;
 }
 
+/**
+ * Checks one transaction against Soroban Testnet RPC and falls back to Horizon
+ * Testnet when RPC returns NOT_FOUND, non-200, or a transport error.
+ * Returns { state: "pass" | "fail" | "skip", via?: "rpc" | "horizon", reason?: string }.
+ */
+async function checkSingleTxOnline({ hash, expectedLedger, deepCheckVault, expectedFee }) {
+  let rpcNote = null;
+  let rpcPayload = null;
+
+  try {
+    const res = await fetchWithTimeout(DEFAULT_RPC_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getTransaction",
+        params: { hash },
+      }),
+    });
+    if (res.ok) {
+      rpcPayload = await res.json();
+    } else {
+      rpcNote = `RPC HTTP ${res.status}`;
+    }
+  } catch (err) {
+    rpcNote = `RPC unreachable (${err instanceof Error ? err.message : String(err)})`;
+  }
+
+  if (rpcPayload?.result?.status === "SUCCESS") {
+    const result = rpcPayload.result;
+    if (Number(result.ledger) !== expectedLedger) {
+      return {
+        state: "fail",
+        reason: `RPC ledger mismatch for ${hash}: chain=${result.ledger}, proof.json=${expectedLedger}`,
+      };
+    }
+    if (deepCheckVault && result.envelopeXdr) {
+      const matchesVault = await verifyEnvelopeInvokesVault(result.envelopeXdr, deepCheckVault);
+      if (!matchesVault) {
+        return {
+          state: "fail",
+          reason: `RPC envelopeXdr for ${hash} does not invoke settle_invoice on vault ${deepCheckVault}`,
+        };
+      }
+    }
+    if (deepCheckVault && expectedFee && result.resultXdr) {
+      const { xdr } = await import("@stellar/stellar-sdk");
+      const txRes = xdr.TransactionResult.fromXDR(result.resultXdr, "base64");
+      const chainFee = txRes.feeCharged.toString();
+      if (chainFee !== expectedFee) {
+        return {
+          state: "fail",
+          reason: `RPC feeCharged mismatch for ${hash}: chain=${chainFee}, proof.json=${expectedFee}`,
+        };
+      }
+    }
+    return { state: "pass", via: "rpc" };
+  }
+
+  if (rpcPayload?.result?.status === "FAILED") {
+    return {
+      state: "fail",
+      reason: `live Soroban RPC reported status=FAILED for ${hash}`,
+    };
+  }
+
+  if (!rpcNote) {
+    rpcNote = `RPC status=${String(rpcPayload?.result?.status ?? rpcPayload?.error?.message ?? "unknown")}`;
+  }
+
+  // Archival / transport fallback via Horizon Testnet.
+  let horizonStatus = null;
+  let horizonTx = null;
+  let horizonErr = null;
+  try {
+    const hRes = await fetchWithTimeout(`${DEFAULT_HORIZON_URL}/transactions/${hash}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    horizonStatus = hRes.status;
+    if (hRes.ok) {
+      horizonTx = await hRes.json();
+    }
+  } catch (err) {
+    horizonErr = err instanceof Error ? err.message : String(err);
+  }
+
+  if (horizonTx) {
+    if (horizonTx.id !== hash) {
+      return {
+        state: "fail",
+        reason: `Horizon returned mismatched id ${String(horizonTx.id)} for ${hash}`,
+      };
+    }
+    if (horizonTx.successful !== true) {
+      return {
+        state: "fail",
+        reason: `Horizon reported successful=${String(horizonTx.successful)} for ${hash}`,
+      };
+    }
+    if (Number(horizonTx.ledger) !== expectedLedger) {
+      return {
+        state: "fail",
+        reason: `Horizon ledger mismatch for ${hash}: chain=${horizonTx.ledger}, proof.json=${expectedLedger}`,
+      };
+    }
+    if (deepCheckVault && expectedFee && String(horizonTx.fee_charged) !== expectedFee) {
+      return {
+        state: "fail",
+        reason: `Horizon fee_charged mismatch for ${hash}: chain=${horizonTx.fee_charged}, proof.json=${expectedFee}`,
+      };
+    }
+    if (deepCheckVault && typeof horizonTx.envelope_xdr === "string") {
+      const matchesVault = await verifyEnvelopeInvokesVault(horizonTx.envelope_xdr, deepCheckVault);
+      if (!matchesVault) {
+        return {
+          state: "fail",
+          reason: `Horizon envelope_xdr for ${hash} does not invoke settle_invoice on vault ${deepCheckVault}`,
+        };
+      }
+    }
+    return { state: "pass", via: "horizon" };
+  }
+
+  return {
+    state: "skip",
+    reason: horizonErr
+      ? `${rpcNote}; Horizon unreachable (${horizonErr})`
+      : `${rpcNote}; Horizon archival HTTP ${horizonStatus} (past Testnet retention, rate-limited, or Testnet reset)`,
+  };
+}
+
 export async function verifyLiveChain() {
   if (process.env.AEGISPQ_OFFLINE === "1") {
     return { status: "skipped", reason: "offline mode (AEGISPQ_OFFLINE=1)" };
@@ -219,169 +352,33 @@ export async function verifyLiveChain() {
   }
 
   const { workerATxHash, workerALedger, vault, workerAFeeStroops } = info;
-  let rpcNote = null;
-  let rpcPayload = null;
-
-  try {
-    const res = await fetchWithTimeout(DEFAULT_RPC_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "getTransaction",
-        params: { hash: workerATxHash },
+  const results = await Promise.all(
+    info.proof.transactions.map((t) =>
+      checkSingleTxOnline({
+        hash: t.hash,
+        expectedLedger: t.ledger,
+        deepCheckVault: t.hash === workerATxHash ? vault : null,
+        expectedFee: t.hash === workerATxHash ? workerAFeeStroops : null,
       }),
-    });
-    if (res.ok) {
-      rpcPayload = await res.json();
-    } else {
-      rpcNote = `RPC HTTP ${res.status}`;
-    }
-  } catch (err) {
-    rpcNote = `RPC unreachable (${err instanceof Error ? err.message : String(err)})`;
+    ),
+  );
+
+  const firstFail = results.find((r) => r.state === "fail");
+  if (firstFail) {
+    return { status: "chain_fail", reason: firstFail.reason };
   }
 
-  if (rpcPayload) {
-    const result = rpcPayload.result;
-    if (result?.status === "SUCCESS") {
-      if (Number(result.ledger) !== workerALedger) {
-        return {
-          status: "chain_fail",
-          reason: `RPC ledger mismatch for ${workerATxHash}: chain=${result.ledger}, proof.json=${workerALedger}`,
-        };
-      }
-      if (result.envelopeXdr) {
-        const matchesVault = await verifyEnvelopeInvokesVault(result.envelopeXdr, vault);
-        if (!matchesVault) {
-          return {
-            status: "chain_fail",
-            reason: `RPC envelopeXdr for ${workerATxHash} does not invoke settle_invoice on vault ${vault}`,
-          };
-        }
-      }
-      if (result.resultXdr && workerAFeeStroops) {
-        const { xdr } = await import("@stellar/stellar-sdk");
-        const txRes = xdr.TransactionResult.fromXDR(result.resultXdr, "base64");
-        const chainFee = txRes.feeCharged.toString();
-        if (chainFee !== workerAFeeStroops) {
-          return {
-            status: "chain_fail",
-            reason: `RPC feeCharged mismatch for ${workerATxHash}: chain=${chainFee}, proof.json=${workerAFeeStroops}`,
-          };
-        }
-      }
-      // Verify all recorded transactions in proof.json match on-chain status & ledger.
-      const others = info.proof.transactions.filter((t) => t.hash !== workerATxHash);
-      const otherChecks = await Promise.all(
-        others.map(async (t) => {
-          const oRes = await fetchWithTimeout(DEFAULT_RPC_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              id: 1,
-              method: "getTransaction",
-              params: { hash: t.hash },
-            }),
-          });
-          if (!oRes.ok) return { hash: t.hash, ok: false, err: `HTTP ${oRes.status}` };
-          const oJson = await oRes.json();
-          const r = oJson?.result;
-          if (!r || r.status !== "SUCCESS" || Number(r.ledger) !== t.ledger) {
-            return {
-              hash: t.hash,
-              ok: false,
-              err: `status=${String(r?.status)} ledger=${String(r?.ledger)} expected=${t.ledger}`,
-            };
-          }
-          return { hash: t.hash, ok: true };
-        }),
-      );
-      const mismatch = otherChecks.find((c) => !c.ok);
-      if (mismatch) {
-        return {
-          status: "chain_fail",
-          reason: `RPC batch check failed for TX ${mismatch.hash}: ${mismatch.err}`,
-        };
-      }
-      return {
-        status: "pass",
-        detail: `live Soroban RPC verified all ${info.proof.transactions.length} TXs == SUCCESS (settle TX ${workerATxHash} @ ledger ${workerALedger}, vault ${vault}, fee ${workerAFeeStroops})`,
-      };
-    }
-    if (result?.status === "FAILED") {
-      return {
-        status: "chain_fail",
-        reason: `live Soroban RPC reported status=FAILED for ${workerATxHash}`,
-      };
-    }
-    rpcNote = `RPC status=${String(result?.status ?? "unknown")}`;
+  const firstSkip = results.find((r) => r.state === "skip");
+  if (firstSkip) {
+    return { status: "skipped", reason: firstSkip.reason };
   }
 
-  // Archival fallback via Horizon Testnet when Soroban RPC returns NOT_FOUND
-  // (after ~120,959 ledgers / ~7 days) or is unreachable.
-  let horizonStatus = null;
-  let horizonTx = null;
-  let horizonErr = null;
-  try {
-    const hRes = await fetchWithTimeout(`${DEFAULT_HORIZON_URL}/transactions/${workerATxHash}`, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    });
-    horizonStatus = hRes.status;
-    if (hRes.ok) {
-      horizonTx = await hRes.json();
-    }
-  } catch (err) {
-    horizonErr = err instanceof Error ? err.message : String(err);
-  }
-
-  if (horizonTx) {
-    if (horizonTx.id !== workerATxHash) {
-      return {
-        status: "chain_fail",
-        reason: `Horizon returned mismatched id ${String(horizonTx.id)} for ${workerATxHash}`,
-      };
-    }
-    if (horizonTx.successful !== true) {
-      return {
-        status: "chain_fail",
-        reason: `Horizon reported successful=${String(horizonTx.successful)} for ${workerATxHash}`,
-      };
-    }
-    if (Number(horizonTx.ledger) !== workerALedger) {
-      return {
-        status: "chain_fail",
-        reason: `Horizon ledger mismatch for ${workerATxHash}: chain=${horizonTx.ledger}, proof.json=${workerALedger}`,
-      };
-    }
-    if (workerAFeeStroops && String(horizonTx.fee_charged) !== workerAFeeStroops) {
-      return {
-        status: "chain_fail",
-        reason: `Horizon fee_charged mismatch for ${workerATxHash}: chain=${horizonTx.fee_charged}, proof.json=${workerAFeeStroops}`,
-      };
-    }
-    if (typeof horizonTx.envelope_xdr === "string") {
-      const matchesVault = await verifyEnvelopeInvokesVault(horizonTx.envelope_xdr, vault);
-      if (!matchesVault) {
-        return {
-          status: "chain_fail",
-          reason: `Horizon envelope_xdr for ${workerATxHash} does not invoke settle_invoice on vault ${vault}`,
-        };
-      }
-    }
-    return {
-      status: "pass",
-      detail: `archival Horizon fallback (${rpcNote}) verified TX ${workerATxHash} == successful @ ledger ${workerALedger}, vault ${vault}`,
-    };
-  }
-
+  const horizonCount = results.filter((r) => r.via === "horizon").length;
+  const viaNote =
+    horizonCount > 0 ? `Soroban RPC + ${horizonCount} Horizon fallback` : "live Soroban RPC";
   return {
-    status: "skipped",
-    reason: horizonErr
-      ? `${rpcNote}; Horizon unreachable (${horizonErr})`
-      : `${rpcNote}; Horizon archival HTTP ${horizonStatus} (past Testnet retention or Testnet reset)`,
+    status: "pass",
+    detail: `${viaNote} verified all ${info.proof.transactions.length} TXs == SUCCESS (settle TX ${workerATxHash} @ ledger ${workerALedger}, vault ${vault}, fee ${workerAFeeStroops})`,
   };
 }
 

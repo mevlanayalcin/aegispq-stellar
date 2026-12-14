@@ -30,7 +30,8 @@ Result: 44 tests passed, 0 failed.
 | `aegis-merchant` | 5 |
 | `aegis-fleet` | 8 |
 
-The vault suite includes all 18 threat-model tests and the vertical slice:
+The vault suite covers 15 threat-model tests and `aegis-fleet` covers 6 (21
+total), plus the vertical slice:
 `one_invoice_two_workers_one_debit`,
 `delegated_duplicate_rejected_across_two_independent_workers`,
 `failed_transfer_leaves_budget_and_payable_state_unchanged`,
@@ -73,7 +74,7 @@ All passed. The SDK suite covers:
 - Owner authorization entry: both factors present, no delegate smuggling.
 - Muxed `None` vs `Some(0)` and `u64::MAX`.
 - Duplicate receipt detection.
-- Policy vertical slice (18 policy cases).
+- Policy vertical slice (19 policy cases).
 
 ## Build
 

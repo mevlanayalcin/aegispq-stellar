@@ -160,6 +160,7 @@ describe("settlement policy: invoice terms", () => {
       },
       context(),
     );
+    expect(decision.allowed).toBe(false);
     if (!decision.allowed) expect(decision.code).toBe("AmountMismatch");
   });
 
@@ -174,6 +175,7 @@ describe("settlement policy: invoice terms", () => {
       },
       context(),
     );
+    expect(decision.allowed).toBe(false);
     if (!decision.allowed) expect(decision.code).toBe("WrongAsset");
   });
 
@@ -188,6 +190,7 @@ describe("settlement policy: invoice terms", () => {
       },
       context({ now: NOW + 86_401n }),
     );
+    expect(decision.allowed).toBe(false);
     if (!decision.allowed) expect(decision.code).toBe("InvoiceExpired");
   });
 
@@ -202,6 +205,7 @@ describe("settlement policy: invoice terms", () => {
       },
       context({ invoice: invoice({ status: "Revoked" }) }),
     );
+    expect(decision.allowed).toBe(false);
     if (!decision.allowed) expect(decision.code).toBe("InvoiceRevoked");
   });
 
@@ -216,6 +220,7 @@ describe("settlement policy: invoice terms", () => {
       },
       context(),
     );
+    expect(decision.allowed).toBe(false);
     if (!decision.allowed) {
       expect(decision.code).toBe("AgentNotAuthorizedForInvoice");
     }
@@ -246,6 +251,7 @@ describe("settlement policy: session envelope", () => {
       },
       context({ session: session({ perTxCap: 1n * XLM }) }),
     );
+    expect(overCap.allowed).toBe(false);
     if (!overCap.allowed) expect(overCap.code).toBe("PerTxCapExceeded");
   });
 
@@ -276,6 +282,7 @@ describe("settlement policy: session envelope", () => {
         session: session({ windowSpent: 9n * XLM, epochLimit: 10n * XLM }),
       }),
     );
+    expect(over.allowed).toBe(false);
     if (!over.allowed) expect(over.code).toBe("EpochLimitExceeded");
   });
 
@@ -352,6 +359,7 @@ describe("settlement policy: session envelope", () => {
       },
       context({ session: session({ allowedTokens: [] }) }),
     );
+    expect(badToken.allowed).toBe(false);
     if (!badToken.allowed) expect(badToken.code).toBe("TokenNotAllowed");
 
     const badDestination = evaluateSettlement(
@@ -364,6 +372,7 @@ describe("settlement policy: session envelope", () => {
       },
       context({ session: session({ allowedDestinations: [] }) }),
     );
+    expect(badDestination.allowed).toBe(false);
     if (!badDestination.allowed) {
       expect(badDestination.code).toBe("DestinationNotAllowed");
     }
@@ -383,6 +392,7 @@ describe("settlement policy: session envelope", () => {
         session: session({ perTxCap: 10n * XLM }),
       }),
     );
+    expect(decision.allowed).toBe(false);
     if (!decision.allowed) expect(decision.code).toBe("HighValueRequiresRoot");
   });
 });
@@ -399,6 +409,7 @@ describe("settlement policy: budget", () => {
       },
       context({ vault: vault({ spent: 9n * XLM }) }),
     );
+    expect(decision.allowed).toBe(false);
     if (!decision.allowed) expect(decision.code).toBe("BudgetExceeded");
   });
 

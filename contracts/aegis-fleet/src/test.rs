@@ -572,6 +572,8 @@ fn test_deploy_constructor_args_substitution_rejected() {
     let msg = deploy_message(&f.env, &salt, &signed_args);
     let proof = f.sign(&msg);
     let nonce_before = f.client().nonce();
+
+    // End-to-end call with substituted args fails and leaves nonce unchanged.
     let substituted = f.client().try_deploy_vault(
         &proof,
         &BytesN::from_array(&f.env, &salt),
@@ -582,4 +584,38 @@ fn test_deploy_constructor_args_substitution_rejected() {
         "substituting constructor_args must invalidate the deploy_vault proof"
     );
     assert_eq!(f.client().nonce(), nonce_before);
+
+    // Positive control: the exact same proof passes verify_root cleanly when
+    // paired with the signed constructor_args and increments the fleet nonce.
+    let good_deploy_msg = soroban_sdk::Bytes::from_slice(&f.env, &msg);
+    let good_auth = f.env.as_contract(&f.fleet, || {
+        AegisFleet::verify_root(&f.env, &proof, &good_deploy_msg)
+    });
+    assert_eq!(good_auth, Ok(()));
+    assert_eq!(f.client().nonce(), nonce_before + 1);
+
+    // Discriminating negative check in an isolated host instance: verify_root
+    // aborts inside ML_DSA_65 verification on substituted constructor_args
+    // before deploy_contract is ever reached.
+    let f_bad = Fixture::new();
+    let v1_bad = f_bad.wasm(31);
+    f_bad.register("aegis-vault-v1", &v1_bad).unwrap().unwrap();
+    let mut bad_signed_args = soroban_sdk::Vec::new(&f_bad.env);
+    bad_signed_args.push_back(50_000_000i128.into_val(&f_bad.env));
+    let mut bad_substituted_args = soroban_sdk::Vec::new(&f_bad.env);
+    bad_substituted_args.push_back(999_999_999i128.into_val(&f_bad.env));
+    let bad_proof = f_bad.sign(&deploy_message(&f_bad.env, &salt, &bad_signed_args));
+    let bad_msg = soroban_sdk::Bytes::from_slice(
+        &f_bad.env,
+        &deploy_message(&f_bad.env, &salt, &bad_substituted_args),
+    );
+    let bad_auth = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        f_bad.env.as_contract(&f_bad.fleet, || {
+            AegisFleet::verify_root(&f_bad.env, &bad_proof, &bad_msg)
+        })
+    }));
+    assert!(
+        bad_auth.is_err(),
+        "verify_root must abort inside ML-DSA verification for substituted constructor_args"
+    );
 }

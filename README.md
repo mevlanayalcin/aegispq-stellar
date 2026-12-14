@@ -43,7 +43,7 @@ It is enforced in the contract, not in a server:
 
 | Path | What it does |
 |------|--------------|
-| `contracts/aegis-vault` | ML-DSA root (`Dsa44/65/87`), strict AND-mode Ed25519 co-signer, CAP-71 sessions, CAP-84 muxed deposits, invoice accounting, TTL strategy |
+| `contracts/aegis-vault` | ML-DSA root (`Dsa44/65/87`), strict AND-mode Ed25519 co-signer, CAP-71 sessions, CAP-84 muxed deposits, invoice accounting, `extend_ttl(480, 518_400)` persistence |
 | `contracts/aegis-merchant` | write-once settlement receipt and merchant redemption |
 | `contracts/aegis-fleet` | CAP-85 shared executable references, vault deployment, timelocked upgrades, per-vault opt-out |
 | `packages/sdk` | `@aegispq/sdk`: FIPS 204 signing, domain separation, Soroban auth entries, XDR builders, policy mirror, muxed `W…`, receipts |
