@@ -297,7 +297,7 @@ describe("MCP tools", () => {
     const validMerchant = StrKey.encodeContract(Buffer.alloc(32, 2));
     writeFileSync(
       join(dir, "worker.json"),
-      JSON.stringify({ publicKey: kp.publicKey(), secretKey: kp.rawSecretKey().toString("hex") }),
+      JSON.stringify({ publicKey: kp.publicKey(), secretKey: Buffer.from(kp.rawSecretKey()).toString("hex") }),
     );
     const state = JSON.parse(
       (await import("node:fs")).readFileSync(statePath(), "utf8"),
