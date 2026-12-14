@@ -1,6 +1,6 @@
 {
   "schema": "aegispq.bench.v1",
-  "generatedAt": "2026-12-14T20:30:20.501Z",
+  "generatedAt": "2026-12-14T20:39:23.093Z",
   "network": "testnet",
   "mode": "local",
   "iterations": 30,
@@ -11,35 +11,35 @@
       "signatureBytes": 64,
       "authEntryBytes": 480,
       "keygenMsMedian": 0,
-      "signMsMedian": 0.39745999999999526,
-      "verifyMsMedian": 1.0791289999999947
+      "signMsMedian": 0.4113059999999962,
+      "verifyMsMedian": 1.0966590000000167
     },
     {
       "variant": "ML-DSA-44 + Ed25519",
       "publicKeyBytes": 1312,
       "signatureBytes": 2420,
       "authEntryBytes": 2908,
-      "keygenMsMedian": 0.3196360000000027,
-      "signMsMedian": 1.6136209999999949,
-      "verifyMsMedian": 0.2713410000000067
+      "keygenMsMedian": 0.3208375000000103,
+      "signMsMedian": 1.629462999999987,
+      "verifyMsMedian": 0.26934599999998454
     },
     {
       "variant": "ML-DSA-65 + Ed25519",
       "publicKeyBytes": 1952,
       "signatureBytes": 3309,
       "authEntryBytes": 3800,
-      "keygenMsMedian": 0.2840865000000008,
-      "signMsMedian": 1.6004714999999976,
-      "verifyMsMedian": 0.42816849999996975
+      "keygenMsMedian": 0.28518649999998047,
+      "signMsMedian": 1.4687095000000454,
+      "verifyMsMedian": 0.42964250000005677
     },
     {
       "variant": "ML-DSA-87 + Ed25519",
       "publicKeyBytes": 2592,
       "signatureBytes": 4627,
       "authEntryBytes": 5116,
-      "keygenMsMedian": 0.38475049999999555,
-      "signMsMedian": 1.1991130000000112,
-      "verifyMsMedian": 0.387442999999962
+      "keygenMsMedian": 0.38344900000004145,
+      "signMsMedian": 1.3107860000000073,
+      "verifyMsMedian": 0.3879070000000411
     }
   ],
   "host": {
