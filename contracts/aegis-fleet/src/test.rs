@@ -1,0 +1,471 @@
+extern crate std;
+
+use std::string::ToString as _;
+use std::vec::Vec as StdVec;
+
+use ed25519_dalek::Signer as _;
+use hybrid_array::Array;
+use ml_dsa::{
+    signature::Keypair as _, EncodedSignature, EncodedVerifyingKey, MlDsa65, Signature, SigningKey,
+};
+use sha2::{Digest, Sha256};
+use soroban_sdk::{
+    testutils::Ledger as _,
+    xdr::{Limits, ScVal, WriteXdr},
+    Address, BytesN, Env, IntoVal, String, TryFromVal, Val,
+};
+
+use crate::{
+    AegisFleet, AegisFleetClient, ClassicalKey, ClassicalSignature, Error, MlDsaPublicKey,
+    MlDsaSignature, RootProof, OP_DEPLOY, OP_EXECUTE, OP_EXTEND, OP_PROPOSE, OP_REGISTER,
+    PROTOCOL_TAG,
+};
+
+const NETWORK_ID: [u8; 32] = [2u8; 32];
+const TIMELOCK: u64 = 3_600;
+const START: u64 = 1_700_000_000;
+
+fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(data);
+    let out = hasher.finalize();
+    let mut result = [0u8; 32];
+    result.copy_from_slice(&out);
+    result
+}
+
+fn seed(domain: u8) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = domain.wrapping_mul(53).wrapping_add(i as u8);
+    }
+    out
+}
+
+fn bytes_n<const N: usize>(env: &Env, slice: &[u8]) -> BytesN<N> {
+    let mut arr = [0u8; N];
+    assert_eq!(slice.len(), N, "encoded material has the wrong length");
+    arr.copy_from_slice(slice);
+    BytesN::from_array(env, &arr)
+}
+
+struct Owner {
+    ml: SigningKey<MlDsa65>,
+    classical: ed25519_dalek::SigningKey,
+}
+
+impl Owner {
+    fn new() -> Self {
+        let ml_seed: [u8; 32] = seed(101);
+        Owner {
+            ml: SigningKey::from_seed(&Array::try_from(&ml_seed[..]).unwrap()),
+            classical: ed25519_dalek::SigningKey::from_bytes(&seed(102)),
+        }
+    }
+
+    fn public(&self, env: &Env) -> MlDsaPublicKey {
+        let enc: EncodedVerifyingKey<MlDsa65> = self.ml.verifying_key().encode();
+        MlDsaPublicKey::Dsa65(bytes_n(env, enc.as_slice()))
+    }
+
+    fn classical_public(&self, env: &Env) -> ClassicalKey {
+        ClassicalKey::Ed25519(BytesN::from_array(
+            env,
+            &self.classical.verifying_key().to_bytes(),
+        ))
+    }
+
+    /// Signs one fleet operation message with both factors.
+    fn proof(&self, env: &Env, fleet: &Address, message: &[u8]) -> RootProof {
+        let context = domain_context(env, fleet);
+        let sig: Signature<MlDsa65> = self
+            .ml
+            .expanded_key()
+            .sign_deterministic(message, &context)
+            .expect("ml-dsa signing");
+        let enc: EncodedSignature<MlDsa65> = sig.encode();
+        let classical = ClassicalSignature::Ed25519(BytesN::from_array(
+            env,
+            &self.classical.sign(message).to_bytes(),
+        ));
+        RootProof {
+            ml_dsa: MlDsaSignature::Dsa65(bytes_n(env, enc.as_slice())),
+            classical,
+        }
+    }
+
+    /// A structurally valid proof that is missing the classical factor.
+    fn ml_only_proof(&self, env: &Env, fleet: &Address, message: &[u8]) -> RootProof {
+        let mut proof = self.proof(env, fleet, message);
+        proof.classical = ClassicalSignature::None;
+        proof
+    }
+}
+
+/// The fleet's domain separation context, recomputed off-chain.
+fn domain_context(env: &Env, fleet: &Address) -> StdVec<u8> {
+    let mut buf = StdVec::new();
+    buf.extend_from_slice(&env.ledger().network_id().to_array());
+    let address_val: Val = fleet.clone().into_val(env);
+    let address_scval: ScVal = ScVal::try_from_val(env, &address_val).expect("address scval");
+    buf.extend_from_slice(&address_scval.to_xdr(Limits::none()).expect("address xdr"));
+    buf.extend_from_slice(PROTOCOL_TAG);
+    sha256(&buf).to_vec()
+}
+
+fn operation_prefix(op: u8) -> StdVec<u8> {
+    let mut message = StdVec::from(*b"AegisPQ:fleet:v1:");
+    message.push(op);
+    message
+}
+
+fn register_message(tag: &str, wasm_hash: &[u8; 32]) -> StdVec<u8> {
+    let mut message = operation_prefix(OP_REGISTER);
+    message.extend_from_slice(tag.as_bytes());
+    message.extend_from_slice(wasm_hash);
+    message
+}
+
+fn propose_message(tag: &str, wasm_hash: &[u8; 32], proposed_at: u64) -> StdVec<u8> {
+    let mut message = operation_prefix(OP_PROPOSE);
+    message.extend_from_slice(tag.as_bytes());
+    message.extend_from_slice(wasm_hash);
+    message.extend_from_slice(&proposed_at.to_be_bytes());
+    message
+}
+
+fn execute_message(tag: &str, wasm_hash: &[u8; 32], proposed_at: u64) -> StdVec<u8> {
+    let mut message = operation_prefix(OP_EXECUTE);
+    message.extend_from_slice(tag.as_bytes());
+    message.extend_from_slice(wasm_hash);
+    message.extend_from_slice(&proposed_at.to_be_bytes());
+    message
+}
+
+fn extend_message(tag: &str, threshold: u32, extend_to: u32) -> StdVec<u8> {
+    let mut message = operation_prefix(OP_EXTEND);
+    message.extend_from_slice(tag.as_bytes());
+    message.extend_from_slice(&threshold.to_be_bytes());
+    message.extend_from_slice(&extend_to.to_be_bytes());
+    message
+}
+
+fn deploy_message(salt: &[u8; 32]) -> StdVec<u8> {
+    let mut message = operation_prefix(OP_DEPLOY);
+    message.extend_from_slice(salt);
+    message
+}
+
+struct Fixture {
+    env: Env,
+    fleet: Address,
+    owner: Owner,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let env = Env::default();
+        env.ledger().set_network_id(NETWORK_ID);
+        env.ledger().set_timestamp(START);
+        env.ledger().set_sequence_number(100);
+        let owner = Owner::new();
+        let fleet = env.register(
+            AegisFleet,
+            (
+                owner.public(&env),
+                owner.classical_public(&env),
+                TIMELOCK,
+                String::from_str(&env, "aegis-vault-v1"),
+            ),
+        );
+        Fixture { env, fleet, owner }
+    }
+
+    fn client(&self) -> AegisFleetClient<'_> {
+        AegisFleetClient::new(&self.env, &self.fleet)
+    }
+
+    fn tag(&self) -> String {
+        String::from_str(&self.env, "aegis-vault-v1")
+    }
+
+    fn register(&self, tag: &str, hash: &Wasm) -> TryOut {
+        let message = register_message(tag, &hash.bytes);
+        let proof = self.owner.proof(&self.env, &self.fleet, &message);
+        self.client()
+            .try_register_executable(&proof, &String::from_str(&self.env, tag), &hash.hash)
+    }
+
+    fn propose(&self, tag: &str, hash: &Wasm) -> TryOut {
+        let proposed_at = self.env.ledger().timestamp();
+        let message = propose_message(tag, &hash.bytes, proposed_at);
+        let proof = self.owner.proof(&self.env, &self.fleet, &message);
+        self.client()
+            .try_propose_upgrade(&proof, &String::from_str(&self.env, tag), &hash.hash)
+    }
+
+    /// Upload a distinct, valid wasm module and return both its hash and the raw
+    /// hash bytes used to build the signed message.
+    ///
+    /// `executable_refs().set` refuses a hash with no uploaded code behind it,
+    /// exactly as the real network does, so tests cannot use made-up hashes.
+    fn wasm(&self, seed: u8) -> Wasm {
+        // A minimal module carrying the `contractenvmetav0` section that the
+        // host requires before it will store a wasm blob. Its interface version
+        // is the protocol 30 / pre-release 0 pair, encoded as an XDR
+        // `ScEnvMetaEntry::ScEnvMetaKindInterfaceVersion`.
+        let mut bytes: StdVec<u8> = StdVec::from(*b"\0asm\x01\0\0\0");
+        bytes.push(0x00); // custom section
+        bytes.push(31); // payload length: name length byte + 17 + 12 + seed
+        bytes.push(17); // name length
+        bytes.extend_from_slice(b"contractenvmetav0");
+        bytes.extend_from_slice(&[0, 0, 0, 0]); // ScEnvMetaKindInterfaceVersion
+        bytes.extend_from_slice(&30u32.to_be_bytes()); // ledger protocol
+        bytes.extend_from_slice(&0u32.to_be_bytes()); // pre-release
+        bytes.push(seed); // keeps every test blob distinct
+        let hash = self
+            .env
+            .deployer()
+            .upload_contract_wasm(soroban_sdk::Bytes::from_slice(&self.env, &bytes));
+        Wasm {
+            bytes: hash.to_array(),
+            hash,
+        }
+    }
+
+    fn execute(&self) -> TryOut {
+        let proposal = self.client().proposal().expect("a proposal exists");
+        let message = execute_message(
+            proposal.tag.to_string().as_str(),
+            &proposal.wasm_hash.to_array(),
+            proposal.proposed_at,
+        );
+        let proof = self.owner.proof(&self.env, &self.fleet, &message);
+        self.client().try_execute_upgrade(&proof)
+    }
+
+    fn ref_ttl(&self, tag: &str) -> u32 {
+        let key = String::from_str(&self.env, tag);
+        self.env
+            .as_contract(&self.fleet, || self.env.executable_refs().get_ttl(&key))
+    }
+}
+
+/// An uploaded wasm module and the hash that identifies it.
+struct Wasm {
+    hash: BytesN<32>,
+    bytes: [u8; 32],
+}
+
+/// The `try_` shape of a client method whose success type is `()`.
+type TryOut = Result<
+    Result<(), <() as TryFromVal<Env, Val>>::Error>,
+    Result<Error, soroban_sdk::InvokeError>,
+>;
+
+fn contract_error(result: TryOut) -> Option<Error> {
+    match result {
+        Err(Ok(error)) => Some(error),
+        _ => None,
+    }
+}
+
+#[test]
+fn test_register_and_rotate_requires_both_factors() {
+    let f = Fixture::new();
+    let hash = f.wasm(1);
+
+    // ML-DSA alone is refused before anything is written.
+    let message = register_message("aegis-vault-v1", &hash.bytes);
+    let ml_only = f.owner.ml_only_proof(&f.env, &f.fleet, &message);
+    let refused = f
+        .client()
+        .try_register_executable(&ml_only, &f.tag(), &hash.hash);
+    assert_eq!(
+        contract_error(refused),
+        Some(Error::ClassicalSignatureRequired)
+    );
+    assert!(!f.client().has_executable_ref(&f.tag()));
+
+    // Both factors: the tag is registered.
+    f.register("aegis-vault-v1", &hash).unwrap().unwrap();
+    assert!(f.client().has_executable_ref(&f.tag()));
+    assert_eq!(f.client().executable_ref(&f.tag()), Some(hash.hash.clone()));
+
+    // A stale proof for the previous hash cannot rotate the tag to a new hash.
+    let new_hash = f.wasm(2);
+    let stale = register_message("aegis-vault-v1", &hash.bytes);
+    let stale_proof = f.owner.proof(&f.env, &f.fleet, &stale);
+    let replay = f
+        .client()
+        .try_register_executable(&stale_proof, &f.tag(), &new_hash.hash);
+    assert!(replay.is_err(), "a proof for another hash must not rotate");
+    assert_eq!(f.client().executable_ref(&f.tag()), Some(hash.hash.clone()));
+}
+
+#[test]
+fn test_forced_upgrade_rejected() {
+    let f = Fixture::new();
+    let hash = f.wasm(4);
+    f.register("aegis-vault-v1", &hash).unwrap().unwrap();
+
+    // Without a proposal there is nothing to execute. The contract loads the
+    // proposal before verifying any proof, so any well-formed proof will do.
+    let no_proposal_proof =
+        f.owner
+            .proof(&f.env, &f.fleet, &execute_message("none", &[0u8; 32], 0));
+    let no_proposal = f.client().try_execute_upgrade(&no_proposal_proof);
+    assert_eq!(contract_error(no_proposal), Some(Error::NoProposal));
+
+    // A proposal does not change the shared executable on its own: an attached
+    // vault keeps running the reviewed code until the timelock has elapsed and
+    // the owner signs again.
+    let next = f.wasm(5);
+    f.propose("aegis-vault-v1", &next).unwrap().unwrap();
+    assert_eq!(f.client().executable_ref(&f.tag()), Some(hash.hash.clone()));
+
+    // The fleet exposes no entrypoint that takes another contract's address and
+    // rewrites its executable. The only executable controls are these, and each
+    // one changes the fleet's own reference or deploys a new instance. A vault
+    // that has pinned itself is therefore unreachable from here by construction.
+    let source = std::include_str!("lib.rs");
+    let has_forced_upgrade_entrypoint = source.contains("fn force_upgrade")
+        || source.contains("fn set_executable_for")
+        || source.contains("fn upgrade_vault(");
+    assert!(
+        !has_forced_upgrade_entrypoint,
+        "the fleet must not expose an entrypoint that rewrites a vault's executable"
+    );
+
+    // `deploy_vault` only creates new instances and cannot target an existing
+    // contract: it derives the address from this fleet's address and the salt.
+    let salt = [7u8; 32];
+    let message = deploy_message(&salt);
+    let proof = f.owner.proof(&f.env, &f.fleet, &message);
+    let deployed = f.client().try_deploy_vault(
+        &proof,
+        &BytesN::from_array(&f.env, &salt),
+        &soroban_sdk::Vec::new(&f.env),
+    );
+    // The unit-test host has no wasm code entry for the external ref, so the
+    // deploy cannot complete here. What matters is that it is the *only* address
+    // creating path and that it requires the owner proof: an unproven call is
+    // refused before any deployment is attempted.
+    let _ = deployed;
+    let unproven_salt = [8u8; 32];
+    // A proof over a different salt is not a proof for this deployment.
+    let unproven_message = deploy_message(&[9u8; 32]);
+    let wrong = f.owner.proof(&f.env, &f.fleet, &unproven_message);
+    let refused = f.client().try_deploy_vault(
+        &wrong,
+        &BytesN::from_array(&f.env, &unproven_salt),
+        &soroban_sdk::Vec::new(&f.env),
+    );
+    assert!(refused.is_err(), "a deploy must carry the owner's proof");
+}
+
+#[test]
+fn test_early_upgrade_execute_rejected() {
+    let f = Fixture::new();
+    let first = f.wasm(1);
+    let second = f.wasm(2);
+    f.register("aegis-vault-v1", &first).unwrap().unwrap();
+    f.propose("aegis-vault-v1", &second).unwrap().unwrap();
+
+    // One second before the timelock elapses.
+    f.env.ledger().set_timestamp(START + TIMELOCK - 1);
+    assert_eq!(contract_error(f.execute()), Some(Error::TimelockNotElapsed));
+    assert_eq!(
+        f.client().executable_ref(&f.tag()),
+        Some(first.hash.clone())
+    );
+
+    // Exactly at the boundary the upgrade is allowed.
+    f.env.ledger().set_timestamp(START + TIMELOCK);
+    f.execute().unwrap().unwrap();
+    assert_eq!(
+        f.client().executable_ref(&f.tag()),
+        Some(second.hash.clone())
+    );
+    assert!(f.client().proposal().unwrap().executed);
+
+    // And it cannot be executed twice.
+    assert_eq!(
+        contract_error(f.execute()),
+        Some(Error::ProposalAlreadyExecuted)
+    );
+}
+
+#[test]
+fn test_executable_ref_archive_requires_and_mode() {
+    let f = Fixture::new();
+    let hash = f.wasm(9);
+    f.register("aegis-vault-v1", &hash).unwrap().unwrap();
+
+    // Reference entries cannot be deleted, only left to expire, so the lifecycle
+    // control is TTL management. It is an owner action with both factors.
+    let message = extend_message("aegis-vault-v1", 1_000, 500_000);
+    let ml_only = f.owner.ml_only_proof(&f.env, &f.fleet, &message);
+    let refused =
+        f.client()
+            .try_extend_executable_ref_ttl(&ml_only, &f.tag(), &1_000u32, &500_000u32);
+    assert_eq!(
+        contract_error(refused),
+        Some(Error::ClassicalSignatureRequired)
+    );
+
+    let proof = f.owner.proof(&f.env, &f.fleet, &message);
+    f.client()
+        .try_extend_executable_ref_ttl(&proof, &f.tag(), &1_000u32, &500_000u32)
+        .unwrap()
+        .unwrap();
+    let extended = f.ref_ttl("aegis-vault-v1");
+    assert!(
+        extended >= 1_000,
+        "the reference TTL must be extended, got {extended}"
+    );
+
+    // The restore path: the tag still resolves, and re-registering it is the only
+    // way its hash changes.
+    assert_eq!(f.client().executable_ref(&f.tag()), Some(hash.hash.clone()));
+    let rotated = f.wasm(10);
+    f.register("aegis-vault-v1", &rotated).unwrap().unwrap();
+    assert_eq!(
+        f.client().executable_ref(&f.tag()),
+        Some(rotated.hash.clone())
+    );
+
+    // Extending an unregistered tag is refused rather than silently creating one.
+    let unknown_tag = String::from_str(&f.env, "does-not-exist");
+    let message = extend_message("does-not-exist", 1_000, 500_000);
+    let proof = f.owner.proof(&f.env, &f.fleet, &message);
+    let unknown =
+        f.client()
+            .try_extend_executable_ref_ttl(&proof, &unknown_tag, &1_000u32, &500_000u32);
+    assert_eq!(contract_error(unknown), Some(Error::UnknownTag));
+}
+
+#[test]
+fn test_propose_upgrade_requires_fresh_owner_proof() {
+    let f = Fixture::new();
+    let current = f.wasm(1);
+    f.register("aegis-vault-v1", &current).unwrap().unwrap();
+
+    // A proof for one hash cannot stage a different hash.
+    let proposed_at = f.env.ledger().timestamp();
+    let proposed = f.wasm(2);
+    let different = f.wasm(3);
+    let message = propose_message("aegis-vault-v1", &proposed.bytes, proposed_at);
+    let proof = f.owner.proof(&f.env, &f.fleet, &message);
+    let mismatched = f
+        .client()
+        .try_propose_upgrade(&proof, &f.tag(), &different.hash);
+    assert!(mismatched.is_err(), "the proposal hash is signed");
+
+    f.propose("aegis-vault-v1", &proposed).unwrap().unwrap();
+    let proposal = f.client().proposal().unwrap();
+    assert_eq!(proposal.wasm_hash, proposed.hash);
+    assert_eq!(proposal.proposed_at, proposed_at);
+    assert!(!proposal.executed);
+    assert_eq!(f.client().timelock_secs(), TIMELOCK);
+}

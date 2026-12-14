@@ -1,0 +1,54 @@
+{
+  "schema": "aegispq.bench.v1",
+  "generatedAt": "2026-12-14T19:48:00.703Z",
+  "network": "testnet",
+  "mode": "local",
+  "iterations": 30,
+  "rows": [
+    {
+      "variant": "Ed25519 (account auth)",
+      "publicKeyBytes": 32,
+      "signatureBytes": 64,
+      "authEntryBytes": 480,
+      "keygenMsMedian": 0,
+      "signMsMedian": 0.3914335000000051,
+      "verifyMsMedian": 1.1102219999999932
+    },
+    {
+      "variant": "ML-DSA-44 + Ed25519",
+      "publicKeyBytes": 1312,
+      "signatureBytes": 2420,
+      "authEntryBytes": 2908,
+      "keygenMsMedian": 0.3202970000000107,
+      "signMsMedian": 1.412940500000019,
+      "verifyMsMedian": 0.27056399999997893
+    },
+    {
+      "variant": "ML-DSA-65 + Ed25519",
+      "publicKeyBytes": 1952,
+      "signatureBytes": 3309,
+      "authEntryBytes": 3800,
+      "keygenMsMedian": 0.2803834999999708,
+      "signMsMedian": 1.42949550000003,
+      "verifyMsMedian": 0.43113849999997456
+    },
+    {
+      "variant": "ML-DSA-87 + Ed25519",
+      "publicKeyBytes": 2592,
+      "signatureBytes": 4627,
+      "authEntryBytes": 5116,
+      "keygenMsMedian": 0.38409150000006775,
+      "signMsMedian": 1.263582499999984,
+      "verifyMsMedian": 0.3879479999999944
+    }
+  ],
+  "host": {
+    "status": "not-attempted",
+    "reason": "set AEGISPQ_BENCH_RPC, AEGISPQ_BENCH_SOURCE and AEGISPQ_BENCH_VAULT to measure the host cost of a deployed vault"
+  },
+  "notes": [
+    "authEntryBytes is the exact XDR length produced by @aegispq/sdk for this repository's vault call.",
+    "signMsMedian for ML-DSA rows includes the ML-DSA signature, the mandatory Ed25519 co-signature and XDR assembly.",
+    "Host CPU, memory, ledger bytes and fee are recorded only from a real Soroban RPC simulation; absent values are null."
+  ]
+}

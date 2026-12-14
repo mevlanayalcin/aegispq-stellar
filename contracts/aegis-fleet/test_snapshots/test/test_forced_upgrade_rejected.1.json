@@ -1,0 +1,294 @@
+{
+  "generators": {
+    "address": 1,
+    "nonce": 0,
+    "mux_id": 0
+  },
+  "auth": [
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    []
+  ],
+  "ledger": {
+    "protocol_version": 30,
+    "sequence_number": 100,
+    "timestamp": 1700000000,
+    "network_id": "0202020202020202020202020202020202020202020202020202020202020202",
+    "base_reserve": 0,
+    "min_persistent_entry_ttl": 4096,
+    "min_temp_entry_ttl": 16,
+    "max_entry_ttl": 6312000,
+    "ledger_entries": [
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+              "key": "ledger_key_contract_instance",
+              "durability": "persistent",
+              "val": {
+                "contract_instance": {
+                  "executable": {
+                    "wasm": "a41146d7d116b29faf18d228425fa97194e16df1d4f3e5d4f51c58ca557fcc6d"
+                  },
+                  "storage": [
+                    {
+                      "key": {
+                        "vec": [
+                          {
+                            "symbol": "ClassicalKey"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "vec": [
+                          {
+                            "symbol": "Ed25519"
+                          },
+                          {
+                            "bytes": "26181796188d57c2b11ce034884bb1b47d15c744d5abf65642c49e425dc8b344"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
+                            "symbol": "Proposal"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "map": [
+                          {
+                            "key": {
+                              "symbol": "executed"
+                            },
+                            "val": {
+                              "bool": false
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "proposed_at"
+                            },
+                            "val": {
+                              "u64": "1700000000"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "tag"
+                            },
+                            "val": {
+                              "string": "aegis-vault-v1"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "wasm_hash"
+                            },
+                            "val": {
+                              "bytes": "02040a019bb2062a16107b450bd6bbe00a1ff2894e628edc6b7a15f863fedec3"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
+                            "symbol": "RootKey"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "vec": [
+                          {
+                            "symbol": "Dsa65"
+                          },
+                          {
+                            "bytes": "c2c60e4d628a510e0cc64b0fa536fc08f096a3ffa1481ae3f6a2e6e42cae123aad46990ae894deaa8a21cf45b5f4c1f5e4048e49a3fc0d62ff5c4a2336152af82e9cc92798349d7b0f086d21067d1c169205e1a8b809c9505940f03926bd28787a1e81cfe940f4e2978fece4ee12514c3e7dababdc16cb4e70712b86f6f9b2a8f7e96e4b14fde857e0ad4e1f47aa8a2271b88e0753910912ce78283fc257ead88d0e636a33e8d4cd692c8278536d72e6fc60c95c59ef920bea60cb1bc7ce21f09b5683efcaf4b617b912f4c72db476d08e08799afd464eb91b17792b201e104d827eda19e5b48da1ed2d3e71c097b342f8902dbd8aa533df28f427aa9c054e20c3d804c47001fb3d8d478d74ae040c611688695ca81fcb6c988f4bdad72a9de38565dde88eafabbc863b7813e4b0755fd34b958b348df5b13d14b4264f20e51c5844c9259d2141d61e5a36769e8aa5b546270990e3e6a8e40cc568a7607cc5cb6b779782ab12199ce2044a584fbcbb7107419666bc7a03b65d7b4e9c86ab9ba5c40e3f5e300f4e0ededc499cacde36fe3f8f2b5edefbf0b395e334a319f391dd4bbdf9c8180a7db84d40cf6c0ed492035a099d8d0bc76bf5c29ee558f4428d9f1233c09a2917f7259ef6f4151763e0996443fbcfc4f66eda3880a1692b48a01db4a8dd7ff6553e27ffa678321cb88acced72e96f0bec4eabdccc40f8b00ee635252a9383a3fa56a3c56e564286db2d0d3f6f2f6c929d3226295202b3560c98e6801d5dcdecd0dcf3e24d801100b08922ac72cad119b54df36aa10688a37c9a199edc385f255e68cff5b982d282c4991ee60b576248e13f8fd58b3eb60c2ea3bee8539ccea42782de2bd803c5a15c96859f8d827140f0426abcc4a0a99060ea3ce276d628f5f64c425a19066091015c9adc3aa4e341b45843aaea2c0a4a5af436b1aa5b051d30eea53690aeac50d5bded62142957aab454fcc1c578409eda2d5d4d9d4ec8c0d8b1b7c53bd651d09a18c11ead8d5d3e658e8a649e4b03eaac78f60c4aa2421a1b093983f50a4d6104d00a5db1618ec574026d29a8c0324a90915f67031e1dea9389b1b5c52700effa10842736fb083db7a2ffe25ae7e5874625532cc235b736890380bab36aaf8c0b3ba5c079ad9357c76444da3b943ca37650f8258c2e599900f3ae3cdde22fb2f60ef1896117150a4055b9cb9fa80224499d6633223463990bdad6c8d3a1515da01b61a9697461cf74102fbb84a6c50825dd1092b3f3ebdabda07d950b3e563070854a613dff843dc95564a25e3462da2a83e227b7c4c31f6fab19c2d35ada88cee2b325459734e4dd84ec9afcb314f3539bde5a01bacf631284d8dd6b361e0dcb801cc24c5ecf4aec4617d233ee19dcb96f2791c0dc65fba34a45b27943bf99b661450c75086a0cbeeb068bde738805ce9c53b38928faf22bfff390a73a977008fc4e8529b62d439a184c069032fcb54a61efebc7cd96ed0cb65ead35c97fe8186a9c5cadbbff6b8bbbaa2ad29a891484cf3847ecd9833d3f09706fbe2488348d9ca558f4618a0e54e70d3f4a261574e21ca7d7a1b65d72784ae6e4d0a8b1942af133e4d629abd4ed7ebcb04dd26e53a813eeafa677b8038652f3ec5810603889fb8e009a2a9e46e193c281ecbb4a79fa4b6a1d8981fc9ebe420aeca3fa73c365a2c841391b33f8fd96908a6ff060e0bb9178d84bc414d564e6b331536d39c73f4be6308eb42f4316adc449a1a28c7c291dd51ebb21c8339381ea8e69f8f4b7d74c54590dec8d61245ef35ce74a747a69b402cd02695ee6f7f5fa7c1dbaebb5841c2393bec6b3f9636b6ebf45e5f2b5c69139047268dd2e7acb1968be53c61dd93c08ab03269abbb4192cbe77b841af4f0652e2ff312064fc1db2fb33f40319e97cb79ca0a4788c2ab0b64597598f8dda5ab7ceae0337685b5905b7d34ba5098ec5ee7200885d905921f56c988a87cdc91a130a226d0b54ac164229c6c4c77802f866be7b12795262b6e3fa1b16f6fe5efff869c4ae3a42de10267f6553f8c92c05e5986ff6e19c1d7a45705222da08dfb6297a525a47b31a1fa8ffd5c0df616c0b6a7e920b06ee4acd2a93a6142a628c69c246cdf2f80201d92ce295d73b9a92861cf0ae1f3310e850d209b36b62bc95e78e1e54c5d8b3434eefd3f209f38c8406f88fbef1243fd70d8e88643a5f4b78085b5cd09bc02ab44f619f376dfa6762a5f2ac28de54e41181e86ad589f3a782636b6b05c345dabaa26f476e05d551f6076ccb57a43dbb311538f73418589debb0d6dd53a746a0a9462f096edb031dce4dd8ac1a3eccb2d3bbb95c749bb890d6e815ad0ac67e7d8f5e991af860b8f408f1f84d420f6bb65779296814aae357ae2143261a87f8df8aca6e611b91dc9086815d41775a6cd4cf87b3312bf0a330c3c4b3ca9c6a67eb2f40ba5c4b440f448416a008f67343cee56b667ec212bb7d40bd1367b56f57fd04fb566f0b83a69edd29420786f5103343b1f8347045eccdafb3ffe8032caa786179b876b3d8e4b32d038866f6656d1da1d19001c7613f8196477879e3dff2aeddd5f738a06074c9967f3d6a3f6c99b8d2c937a231907b1ab8fce61f9de0767ea47d75c69a2d47ffd1c686febadc4dc0c59e1810c463b8098644c0d7befba619d2e298d5337d2e471456b19357257c14f34622dc5ceb744edc7ff66a86b541fa5b11c8440e6012c17739672e4d595f9b8a12af8866144bcf5514d7"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
+                            "symbol": "RootLevel"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "u32": 1
+                      }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
+                            "symbol": "TimelockSecs"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "u64": "3600"
+                      }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
+                            "symbol": "VaultTag"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "string": "aegis-vault-v1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4195
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+              "key": {
+                "executable_tag": "aegis-vault-v1"
+              },
+              "durability": "persistent",
+              "val": {
+                "bytes": "fc4721863e5c618df4e602cec06a138a3e41f5e897e8afd01a5fe8c59a6bde8e"
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4195
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CDEYSD6ZPL6RERCM33QJC3W36OWYVBJK5IKFL2W7WU6E3BCCGVEUKZBW",
+              "key": "ledger_key_contract_instance",
+              "durability": "persistent",
+              "val": {
+                "contract_instance": {
+                  "executable": {
+                    "external_ref": {
+                      "executable_owner": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+                      "tag": "aegis-vault-v1"
+                    }
+                  },
+                  "storage": null
+                }
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4195
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_code": {
+              "ext": {
+                "v1": {
+                  "ext": "v0",
+                  "cost_inputs": {
+                    "ext": "v0",
+                    "n_instructions": 0,
+                    "n_functions": 0,
+                    "n_globals": 0,
+                    "n_table_entries": 0,
+                    "n_types": 0,
+                    "n_data_segments": 1,
+                    "n_elem_segments": 0,
+                    "n_imports": 0,
+                    "n_exports": 0,
+                    "n_data_segment_bytes": 30
+                  }
+                }
+              },
+              "hash": "02040a019bb2062a16107b450bd6bbe00a1ff2894e628edc6b7a15f863fedec3",
+              "code": "0061736d01000000001f11636f6e7472616374656e766d6574617630000000000000001e0000000005"
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4195
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_code": {
+              "ext": "v0",
+              "hash": "a41146d7d116b29faf18d228425fa97194e16df1d4f3e5d4f51c58ca557fcc6d",
+              "code": "746573745f636f6e74726163745f666f725f636f6e74726163745f69645f4341414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414144324b4d"
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4195
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_code": {
+              "ext": {
+                "v1": {
+                  "ext": "v0",
+                  "cost_inputs": {
+                    "ext": "v0",
+                    "n_instructions": 0,
+                    "n_functions": 0,
+                    "n_globals": 0,
+                    "n_table_entries": 0,
+                    "n_types": 0,
+                    "n_data_segments": 1,
+                    "n_elem_segments": 0,
+                    "n_imports": 0,
+                    "n_exports": 0,
+                    "n_data_segment_bytes": 30
+                  }
+                }
+              },
+              "hash": "fc4721863e5c618df4e602cec06a138a3e41f5e897e8afd01a5fe8c59a6bde8e",
+              "code": "0061736d01000000001f11636f6e7472616374656e766d6574617630000000000000001e0000000004"
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4195
+      }
+    ]
+  },
+  "events": []
+}

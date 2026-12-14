@@ -1,0 +1,29 @@
+{
+  "name": "@aegispq/cli",
+  "version": "0.1.0",
+  "description": "AegisPQ operator CLI: inspect a vault, dry-run the settlement policy, settle an approved invoice, recover a merchant receipt. The root key never leaves the local keystore.",
+  "license": "MIT",
+  "author": "mevlanayalcin",
+  "type": "module",
+  "bin": {
+    "aegispq": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aegispq/sdk": "0.1.0",
+    "@stellar/stellar-sdk": "17.4.0"
+  },
+  "devDependencies": {
+    "typescript": "5.7.2",
+    "vitest": "2.1.8"
+  }
+}

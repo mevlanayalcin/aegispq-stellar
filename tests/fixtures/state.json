@@ -1,0 +1,74 @@
+{
+  "schema": "aegispq.state.v1",
+  "network": "offline fixture (Testnet-shaped, no chain data)",
+  "vault": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+  "token": "CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ",
+  "budget": "100000000",
+  "spent": "20000000",
+  "highValueThreshold": "50000000",
+  "ledgerSequence": 1000,
+  "ledgerTimestamp": "1700000000",
+  "invoices": [
+    {
+      "merchant": "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526",
+      "invoiceId": "1",
+      "token": "CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ",
+      "amount": "20000000",
+      "deadline": "1700086400",
+      "agents": [
+        "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG",
+        "GDFJHLAXAUMHA4OWPOB4P7YO72AQR2HMIUYFOXLXE2DZGM633K7HZDQP"
+      ],
+      "status": "Paid",
+      "paidAt": "1700000000"
+    },
+    {
+      "merchant": "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526",
+      "invoiceId": "2",
+      "token": "CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ",
+      "amount": "20000000",
+      "deadline": "1700086400",
+      "agents": [
+        "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG",
+        "GDFJHLAXAUMHA4OWPOB4P7YO72AQR2HMIUYFOXLXE2DZGM633K7HZDQP"
+      ],
+      "status": "Approved",
+      "paidAt": "0"
+    }
+  ],
+  "sessions": [
+    {
+      "delegate": "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG",
+      "perTxCap": "20000000",
+      "epochLimit": "100000000",
+      "windowStart": "1700000000",
+      "windowSpent": "20000000",
+      "allowedTokens": ["CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ"],
+      "allowedDestinations": ["CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526"],
+      "expiryLedger": 100000,
+      "frozen": false,
+      "revoked": false
+    },
+    {
+      "delegate": "GDFJHLAXAUMHA4OWPOB4P7YO72AQR2HMIUYFOXLXE2DZGM633K7HZDQP",
+      "perTxCap": "20000000",
+      "epochLimit": "100000000",
+      "windowStart": "1700000000",
+      "windowSpent": "0",
+      "allowedTokens": ["CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ"],
+      "allowedDestinations": ["CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526"],
+      "expiryLedger": 100000,
+      "frozen": false,
+      "revoked": false
+    }
+  ],
+  "receipts": [
+    {
+      "payerVault": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+      "invoiceId": "1",
+      "token": "CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ",
+      "amount": "20000000",
+      "firstSeenAt": "1700000000"
+    }
+  ]
+}

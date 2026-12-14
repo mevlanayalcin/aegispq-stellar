@@ -1,0 +1,29 @@
+{
+  "name": "@aegispq/mcp",
+  "version": "0.1.0",
+  "description": "AegisPQ MCP server: policy-bounded vault operations for AI agents. The agent never holds the root key.",
+  "license": "MIT",
+  "author": "mevlanayalcin",
+  "type": "module",
+  "bin": {
+    "aegispq-mcp": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aegispq/sdk": "0.1.0",
+    "@stellar/stellar-sdk": "17.4.0"
+  },
+  "devDependencies": {
+    "typescript": "5.7.2",
+    "vitest": "2.1.8"
+  }
+}

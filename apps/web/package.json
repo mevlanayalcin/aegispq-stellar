@@ -1,0 +1,30 @@
+{
+  "name": "@aegispq/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AegisPQ static evidence app: local ML-DSA keygen and signing, offline policy simulation, muxed address generator, benchmark table and verification evidence.",
+  "license": "MIT",
+  "author": "mevlanayalcin",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@aegispq/sdk": "0.1.0",
+    "@stellar/stellar-sdk": "17.4.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5",
+    "@vitejs/plugin-react": "4.3.4",
+    "typescript": "5.7.2",
+    "vite": "5.4.21",
+    "vitest": "2.1.8"
+  }
+}

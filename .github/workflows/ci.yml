@@ -1,0 +1,60 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    name: contracts (rust + wasm32v1-none)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+      - name: formatting
+        run: cargo fmt --all -- --check
+      - name: tests
+        run: cargo test --workspace
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  typescript:
+    name: SDK, CLI, MCP and web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: threat-matrix cross-check
+        run: node tests/threat-matrix.mjs
+      - name: typecheck
+        run: npm run typecheck --workspaces --if-present
+      - name: unit tests
+        run: npm test
+      - name: build
+        run: npm run build
+      - name: offline vertical slice
+        run: node tests/vertical-slice.mjs
+      - name: Protocol 30 local cost harness
+        run: node benches/protocol30-bench.mjs --json evidence/local/bench.json
+      - name: upload local evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegispq-local-evidence
+          path: |
+            evidence/local/bench.json
+            benches/results.json
+          if-no-files-found: warn

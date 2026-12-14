@@ -1,0 +1,20 @@
+[package]
+name = "aegis-merchant"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "AegisPQ merchant: records settlement receipts keyed by (vault, invoice id) and can redeem the settled balance."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dev-dependencies]
+proptest = "1"
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies.soroban-sdk]
+workspace = true
+features = ["testutils"]

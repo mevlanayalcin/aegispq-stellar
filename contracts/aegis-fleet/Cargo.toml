@@ -1,0 +1,25 @@
+[package]
+name = "aegis-fleet"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "AegisPQ fleet manager: shared executable references (CAP-85), vault deployment, timelocked upgrades gated on an ML-DSA + Ed25519 root proof."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dev-dependencies]
+proptest = "1"
+ml-dsa = { version = "=0.1.1", default-features = false, features = ["alloc"] }
+hybrid-array = "0.4"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+sha2 = "0.10"
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies.soroban-sdk]
+workspace = true
+features = ["testutils"]

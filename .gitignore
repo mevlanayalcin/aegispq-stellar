@@ -1,0 +1,10 @@
+target/
+node_modules/
+.env
+.env.*
+dist/
+*.wasm
+!.keep
+.evidence/
+packages/*/dist/
+apps/web/dist/

@@ -1,0 +1,52 @@
+{
+  "status": "testnet_verified",
+  "network": "testnet",
+  "generatedAt": "2026-12-14T20:01:03.639Z",
+  "protocolVersion": 30,
+  "rows": [
+    {
+      "label": "Ed25519 (account auth)",
+      "pkBytes": 32,
+      "sigBytes": 64,
+      "hostCpuInstructions": 3252928,
+      "readBytes": 144,
+      "writeBytes": 4500,
+      "feeStroops": "135665",
+      "clientSignMs": 0.265,
+      "clientVerifyMs": 1.115
+    },
+    {
+      "label": "ML-DSA-44 + Ed25519",
+      "pkBytes": 1312,
+      "sigBytes": 2420,
+      "hostCpuInstructions": 4375559,
+      "readBytes": 0,
+      "writeBytes": 2032,
+      "feeStroops": "18681",
+      "clientSignMs": 1.234,
+      "clientVerifyMs": 0.643
+    },
+    {
+      "label": "ML-DSA-65 + Ed25519",
+      "pkBytes": 1952,
+      "sigBytes": 3309,
+      "hostCpuInstructions": 5434634,
+      "readBytes": 0,
+      "writeBytes": 2672,
+      "feeStroops": "21397",
+      "clientSignMs": 0.792,
+      "clientVerifyMs": 0.591
+    },
+    {
+      "label": "ML-DSA-87 + Ed25519",
+      "pkBytes": 2592,
+      "sigBytes": 4627,
+      "hostCpuInstructions": 7162321,
+      "readBytes": 0,
+      "writeBytes": 3312,
+      "feeStroops": "25342",
+      "clientSignMs": 1.783,
+      "clientVerifyMs": 0.703
+    }
+  ]
+}

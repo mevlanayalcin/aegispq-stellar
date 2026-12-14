@@ -1,0 +1,26 @@
+[package]
+name = "aegis-vault"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "AegisPQ invoice vault: ML-DSA-65 root signer with an Ed25519 co-signer, CAP-71 delegated sessions and one-settlement-per-invoice accounting."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dev-dependencies]
+proptest = "1"
+ml-dsa = { version = "=0.1.1", default-features = false, features = ["alloc"] }
+hybrid-array = "0.4"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+sha2 = "0.10"
+aegis-merchant = { path = "../aegis-merchant" }
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies.soroban-sdk]
+workspace = true
+features = ["testutils"]

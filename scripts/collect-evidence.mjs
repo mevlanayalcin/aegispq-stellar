@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+/**
+ * Run the verification commands and record their real output.
+ *
+ * Nothing is synthesized: every item stores the command that ran and the text
+ * that command produced. A missing tool or credential becomes SKIPPED, never
+ * PASS. The file is written to evidence/local/verification.json.
+ */
+
+import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
+const ROOT = resolve(new URL("..", import.meta.url).pathname);
+const OUT = resolve(ROOT, "evidence/local/verification.json");
+const MAX_OUTPUT = 8000;
+
+function version(command, args = ["--version"]) {
+  const result = spawnSync(command, args, { cwd: ROOT, encoding: "utf8" });
+  return result.status === 0 ? (result.stdout || result.stderr).trim().split("\n")[0] : "not found";
+}
+
+function commit() {
+  const result = spawnSync("git", ["rev-parse", "--verify", "HEAD"], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  return result.status === 0 ? result.stdout.trim() : "uncommitted-worktree";
+}
+
+function run(check, command, args, extra = {}) {
+  const started = Date.now();
+  const result = spawnSync(command, args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: { ...process.env, ...extra.env },
+  });
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+  return {
+    check,
+    status: result.status === 0 ? "PASS" : "FAIL",
+    command: [command, ...args].join(" "),
+    durationMs: Date.now() - started,
+    output:
+      output.length > MAX_OUTPUT
+        ? `…(${output.length - MAX_OUTPUT} bytes omitted)…\n${output.slice(-MAX_OUTPUT)}`
+        : output,
+  };
+}
+
+function skip(check, command, reason) {
+  return { check, status: "SKIPPED", command, durationMs: 0, output: reason };
+}
+
+const items = [];
+items.push(run("contract tests", "cargo", ["test", "--workspace", "--offline"]));
+items.push(
+  run("contract clippy", "cargo", [
+    "clippy",
+    "--workspace",
+    "--all-targets",
+    "--offline",
+    "--",
+    "-D",
+    "warnings",
+  ]),
+);
+items.push(run("threat matrix", "node", ["tests/threat-matrix.mjs"]));
+items.push(run("SDK tests", "npm", ["test", "-w", "@aegispq/sdk"]));
+items.push(run("CLI tests", "npm", ["test", "-w", "@aegispq/cli"]));
+items.push(run("MCP tests", "npm", ["test", "-w", "@aegispq/mcp"]));
+items.push(run("web tests", "npm", ["test", "-w", "@aegispq/web"]));
+items.push(run("typecheck", "npm", ["run", "typecheck", "--workspaces", "--if-present"]));
+items.push(run("build", "npm", ["run", "build"]));
+items.push(run("offline vertical slice", "node", ["tests/vertical-slice.mjs"]));
+items.push(
+  run("Protocol 30 local cost harness", "node", [
+    "benches/protocol30-bench.mjs",
+    "--json",
+    "evidence/local/bench.json",
+  ]),
+);
+
+const stellar = spawnSync("stellar", ["--version"], { cwd: ROOT, encoding: "utf8" });
+if (stellar.status === 0) {
+  for (const crate of ["aegis-vault", "aegis-merchant", "aegis-fleet"]) {
+    items.push(
+      run(`stellar contract build: ${crate}`, "stellar", [
+        "contract",
+        "build",
+        "--manifest-path",
+        `contracts/${crate}/Cargo.toml`,
+      ]),
+    );
+  }
+} else {
+  items.push(
+    skip(
+      "stellar contract build",
+      "stellar contract build --manifest-path contracts/aegis-vault/Cargo.toml",
+      "stellar CLI not on PATH",
+    ),
+  );
+}
+
+if (process.env.AEGISPQ_TESTNET_VAULT && process.env.AEGISPQ_TESTNET_SECRET) {
+  items.push(
+    skip(
+      "Testnet deploy/settle",
+      "scripts/demo.sh --testnet",
+      "external run not part of this offline evidence pass; see docs/VERIFICATION.md",
+    ),
+  );
+} else {
+  items.push(
+    skip(
+      "Testnet deploy/settle",
+      "scripts/demo.sh --testnet",
+      "no funded Testnet key configured; no transaction was submitted and no chain value is claimed",
+    ),
+  );
+}
+
+const document = {
+  schema: "aegispq.evidence.v1",
+  generatedAt: new Date().toISOString(),
+  commit: commit(),
+  environment: {
+    platform: process.platform,
+    node: version("node"),
+    npm: version("npm"),
+    rustc: version("rustc"),
+    cargo: version("cargo"),
+    stellar: stellar.status === 0 ? version("stellar") : "not found",
+  },
+  items,
+  notes: [
+    "Amounts in fixtures are Testnet XLM-shaped stroops; no real XLM moves in this evidence pass.",
+    "A SKIPPED item is an environment gap, not a pass. The Testnet deployment was not run here.",
+    "bench.json records local wall-clock timings and exact XDR sizes; host CPU and fees are null unless a real RPC simulation was configured.",
+  ],
+};
+
+mkdirSync(dirname(OUT), { recursive: true });
+writeFileSync(OUT, `${JSON.stringify(document, null, 2)}\n`);
+
+const failed = items.filter((item) => item.status === "FAIL").length;
+console.log(`wrote ${OUT}`);
+for (const item of items) console.log(`${item.status.padEnd(8)} ${item.check}`);
+console.log(
+  `\n${items.filter((item) => item.status === "PASS").length} PASS, ${failed} FAIL, ` +
+    `${items.filter((item) => item.status === "SKIPPED").length} SKIPPED`,
+);
+process.exit(failed === 0 ? 0 : 1);
