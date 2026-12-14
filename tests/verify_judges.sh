@@ -76,10 +76,11 @@ check_testnet_proof() {
     if (proof.status !== "testnet_verified" || proof.protocolVersion !== 30) process.exit(2);
     if (!proof.contracts["aegis-vault-v1"]?.contractId?.startsWith("C")) process.exit(3);
     if (!proof.invariantsVerified?.verticalSliceOneInvoiceTwoWorkersOneDebit) process.exit(4);
-    if (proof.evidence?.sessionFreeze?.matchedPostFreezeContractError !== "Error(Contract, #15)") process.exit(4);
-    if (bench.status !== "testnet_verified" || bench.rows.length < 4) process.exit(5);
+    if (proof.evidence?.verticalSlice?.workerBSimulation?.matchedContractError !== "HostError: Error(Contract, #22)") process.exit(4);
+    if (proof.evidence?.sessionFreeze?.matchedPostFreezeContractError !== "HostError: Error(Contract, #15)") process.exit(4);
+    if (bench.status !== "testnet_verified" || bench.rows.length !== 5) process.exit(5);
     console.log("contracts:", Object.keys(proof.contracts).length, "txs:", proof.transactions.length, "benchRows:", bench.rows.length);
-  '
+  ' || return 1
   if [ "${AEGISPQ_OFFLINE:-0}" != "1" ] && command -v curl >/dev/null 2>&1; then
     local settle_tx="7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6"
     local rpc_resp
@@ -96,6 +97,9 @@ check_testnet_proof() {
 
 if [ -f "evidence/testnet/proof.json" ] && [ -f "evidence/testnet/benchmark.json" ]; then
   run "Testnet proof & RPC settlement check" testnet-proof check_testnet_proof
+  if [ -s "$LOG_DIR/testnet-proof" ]; then
+    sed 's/^/  /' "$LOG_DIR/testnet-proof"
+  fi
 else
   skip "Testnet proof & RPC settlement check" "evidence/testnet/proof.json absent"
 fi

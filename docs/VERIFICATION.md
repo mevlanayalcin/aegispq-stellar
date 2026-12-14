@@ -108,14 +108,14 @@ This hash matches the WASM binary uploaded and instantiated on Stellar Testnet i
 
 Two measurements are provided:
 
-1. **Local cryptographic & XDR sizing** (`node benches/protocol30-bench.mjs --json evidence/local/bench.json`, `iterations: 30` wall-clock medians; exact latest sub-ms medians live in `evidence/local/bench.json`):
+1. **Local cryptographic & XDR sizing** (`node benches/protocol30-bench.mjs --json evidence/local/bench.json`, `iterations: 30` deterministic byte sizes; machine-dependent wall-clock ms medians live in `evidence/local/bench.json`):
 
-| Variant | pk | sig | auth entry | keygen | sign | verify |
-|---------|----|-----|------------|--------|------|--------|
-| Ed25519 (account auth) | 32 B | 64 B | 480 B | 0.000 ms | 0.397 ms | 1.079 ms |
-| ML-DSA-44 + Ed25519 | 1312 B | 2420 B | 2908 B | 0.320 ms | 1.614 ms | 0.271 ms |
-| ML-DSA-65 + Ed25519 | 1952 B | 3309 B | 3800 B | 0.284 ms | 1.600 ms | 0.428 ms |
-| ML-DSA-87 + Ed25519 | 2592 B | 4627 B | 5116 B | 0.385 ms | 1.199 ms | 0.387 ms |
+| Variant | pk | sig | auth entry |
+|---------|----|-----|------------|
+| Ed25519 (account auth) | 32 B | 64 B | 480 B |
+| ML-DSA-44 + Ed25519 | 1312 B | 2420 B | 2908 B |
+| ML-DSA-65 + Ed25519 | 1952 B | 3309 B | 3800 B |
+| ML-DSA-87 + Ed25519 | 2592 B | 4627 B | 5116 B |
 
 2. **Live Stellar Testnet Protocol 30 host RPC simulation** (`node scripts/testnet_prove.mjs` -> `evidence/testnet/benchmark.json`):
 

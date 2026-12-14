@@ -118,7 +118,7 @@ if (process.env.AEGISPQ_OFFLINE !== "1") {
       "bash",
       [
         "-lc",
-        "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('evidence/testnet/proof.json','utf8'));if(p.status!=='testnet_verified'||p.protocolVersion!==30)process.exit(1);console.log('contracts:',Object.keys(p.contracts).length,'txs:',p.transactions.length);\" && curl -sf -m 8 -X POST https://soroban-testnet.stellar.org -H 'Content-Type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getTransaction\",\"params\":{\"hash\":\"7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6\"}}' | grep -q '\"status\":\"SUCCESS\"' && echo 'live RPC verified settle TX 7310f4ad == SUCCESS'",
+        "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('evidence/testnet/proof.json','utf8'));const b=JSON.parse(fs.readFileSync('evidence/testnet/benchmark.json','utf8'));if(p.status!=='testnet_verified'||p.protocolVersion!==30||p.evidence?.verticalSlice?.workerBSimulation?.matchedContractError!=='HostError: Error(Contract, #22)'||p.evidence?.sessionFreeze?.matchedPostFreezeContractError!=='HostError: Error(Contract, #15)'||b.status!=='testnet_verified'||b.rows.length!==5)process.exit(1);console.log('contracts:',Object.keys(p.contracts).length,'txs:',p.transactions.length,'benchRows:',b.rows.length);\" && curl -sf -m 8 -X POST https://soroban-testnet.stellar.org -H 'Content-Type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getTransaction\",\"params\":{\"hash\":\"7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6\"}}' | grep -q '\"status\":\"SUCCESS\"' && echo 'live RPC verified settle TX 7310f4ad == SUCCESS'",
       ],
     ),
   );
