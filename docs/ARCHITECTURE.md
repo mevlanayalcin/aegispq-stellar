@@ -62,11 +62,14 @@ Dsa44, on another network, or against another vault.
 ## The vertical slice
 
 1. The owner signs `approve_invoice(merchant, id, token, amount, deadline, agents)`.
-2. The owner registers a delegate session with per-transaction cap, rolling day
-   limit, token destination allowlists and an expiry ledger.
+2. The owner registers a delegate session with per-transaction cap, fixed 24h
+   epoch limit, token/destination allowlists and an expiry ledger.
 3. Worker A signs `settle_invoice(worker, muxed_merchant, id, amount)`; the vault
-   transfers through the token SAC to `<merchant, id>`, marks the invoice paid
-   and increments `spent`.
+   transfers through the token SAC to `<merchant, id>`, marks the invoice paid,
+   increments `spent`, calls `aegis-merchant::record_receipt`, and emits
+   `InvoiceSettled`. (Note: direct SAC `transfer` invocations authorized via root
+   or CAP-71 `__check_auth` mark the invoice paid inside `aegis-vault` without
+   invoking `record_receipt` or emitting `InvoiceSettled`.)
 4. Worker B retries the same invoice; the vault returns `AlreadyPaid (22)` and no
    second transfer happens.
 5. Worker B reads the merchant receipt `(vault, id)` and learns the settlement

@@ -54,57 +54,59 @@ pub fn auth_message(env: &Env, level: MlDsaLevel, payload: &Hash<32>) -> Bytes {
 
 /// Verifies an ML-DSA signature against a stored root key.
 ///
-/// Returns `false` when the offered signature variant does not match the stored
-/// key variant, which is the level-confusion guard. When the variants match, the
-/// host performs the real FIPS 204 verification and aborts the invocation on
-/// failure, so this function cannot return `true` for a bad signature.
+/// Returns `Err(Error::MlDsaVerifierMismatch)` when the offered signature variant
+/// does not match the stored key variant, which is the level-confusion guard.
+/// When the variants match, the host performs the real FIPS 204 verification and
+/// aborts the invocation on failure, so `Ok(())` is only reached for a valid signature.
 pub fn verify_ml_dsa(
     env: &Env,
     key: &MlDsaPublicKey,
     sig: &MlDsaSignature,
     msg: &Bytes,
     ctx: &Bytes,
-) -> bool {
+) -> Result<(), Error> {
     match (key, sig) {
         (MlDsaPublicKey::Dsa44(pk), MlDsaSignature::Dsa44(s)) => {
             env.crypto().ml_dsa_44_verify(pk, msg, s, ctx);
-            true
+            Ok(())
         }
         (MlDsaPublicKey::Dsa65(pk), MlDsaSignature::Dsa65(s)) => {
             env.crypto().ml_dsa_65_verify(pk, msg, s, ctx);
-            true
+            Ok(())
         }
         (MlDsaPublicKey::Dsa87(pk), MlDsaSignature::Dsa87(s)) => {
             env.crypto().ml_dsa_87_verify(pk, msg, s, ctx);
-            true
+            Ok(())
         }
-        _ => false,
+        _ => Err(Error::MlDsaVerifierMismatch),
     }
 }
 
 /// Verifies the classical co-signature.
 ///
-/// Same contract as [`verify_ml_dsa`]: a wrong verifier kind returns `false`, a
-/// wrong signature aborts the invocation. `secp256r1_verify` takes a SHA-256
-/// digest, so the message is hashed first.
+/// Same contract as [`verify_ml_dsa`]: a missing signature returns
+/// `Err(Error::ClassicalSignatureRequired)`, a wrong verifier kind returns
+/// `Err(Error::ClassicalVerifierMismatch)`, and a wrong signature aborts the
+/// invocation inside the host. `secp256r1_verify` takes a SHA-256 digest, so
+/// the message is hashed first.
 pub fn verify_classical(
     env: &Env,
     key: &ClassicalKey,
     sig: &ClassicalSignature,
     msg: &Bytes,
-) -> bool {
+) -> Result<(), Error> {
     match (key, sig) {
         (ClassicalKey::Ed25519(pk), ClassicalSignature::Ed25519(s)) => {
             env.crypto().ed25519_verify(pk, msg, s);
-            true
+            Ok(())
         }
         (ClassicalKey::Secp256r1(pk), ClassicalSignature::Secp256r1(s)) => {
             let digest = env.crypto().sha256(msg);
             env.crypto().secp256r1_verify(pk, &digest, s);
-            true
+            Ok(())
         }
-        (_, ClassicalSignature::None) => false,
-        _ => false,
+        (_, ClassicalSignature::None) => Err(Error::ClassicalSignatureRequired),
+        _ => Err(Error::ClassicalVerifierMismatch),
     }
 }
 

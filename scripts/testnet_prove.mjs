@@ -2055,7 +2055,7 @@ async function main() {
       },
     },
     transactions,
-    feeSemantics: "feeStroops in transactions records resultXdr.feeCharged (charged inclusion fee + resource fee); minResourceFeeStroops records simulateTransaction.minResourceFee (resource fee only, excluding inclusion fee).",
+    feeSemantics: "feeStroops in transactions records resultXdr.feeCharged (base inclusion fee plus actual non-refunded resource fee charged at ledger close); minResourceFeeStroops records simulateTransaction.minResourceFee (pre-refund resource fee upper bound, excluding inclusion fee), so feeCharged can be lower than minResourceFee when unused simulated write/rent budget is refunded.",
     invariantsVerified,
     evidence: {
       wasmUploads: {

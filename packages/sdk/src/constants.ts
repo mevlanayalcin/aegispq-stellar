@@ -25,7 +25,7 @@ export const FleetOp = {
 
 export type FleetOpName = keyof typeof FleetOp;
 
-/** Rolling session window: one day, in whole seconds. */
+/** Fixed 24-hour epoch window: one day, in whole seconds. */
 export const EPOCH_WINDOW_SECS = 86_400n;
 
 /** One Stellar lumen in stroops. */
@@ -92,6 +92,7 @@ export const VaultError = {
   MuxedDestinationNotThisVault: 40,
   InvalidSessionTerms: 41,
   ExecutableAlreadyPinned: 42,
+  MlDsaVerifierMismatch: 43,
 } as const;
 
 export type VaultErrorName = keyof typeof VaultError;

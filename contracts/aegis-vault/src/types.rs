@@ -115,11 +115,11 @@ pub struct Session {
     pub delegate: Address,
     /// Maximum amount settled in a single transfer.
     pub per_tx_cap: i128,
-    /// Maximum amount settled within one rolling epoch window.
+    /// Maximum amount settled within one fixed 24-hour epoch window.
     pub epoch_limit: i128,
-    /// Start timestamp (whole seconds) of the current rolling window.
+    /// Start timestamp (whole seconds) of the current fixed 24-hour window.
     pub window_start: u64,
-    /// Amount already settled in the current rolling window.
+    /// Amount already settled in the current fixed 24-hour window.
     pub window_spent: i128,
     /// Tokens this delegate may move.
     pub allowed_tokens: Vec<Address>,
@@ -131,8 +131,9 @@ pub struct Session {
     pub revoked: bool,
 }
 
-/// Rolling window length. A rolling window is not a calendar-day reset: it
-/// starts when the first settlement after the previous window begins.
+/// Fixed 24-hour epoch window length. A fixed (tumbling) window is not a
+/// calendar-day reset or sliding buffer: it starts when the first settlement
+/// after the previous 86,400-second window expires.
 pub const EPOCH_WINDOW_SECS: u64 = 24 * 60 * 60;
 
 /// Lifecycle of an approved invoice.

@@ -45,7 +45,7 @@ pub enum Error {
     SessionExpired = 16,
     /// The transfer exceeds the session per-transaction cap.
     PerTxCapExceeded = 17,
-    /// The transfer would exceed the session rolling 24 hour epoch limit.
+    /// The transfer would exceed the session fixed 24 hour epoch window limit.
     EpochLimitExceeded = 18,
     /// The token is not on the session allowlist.
     TokenNotAllowed = 19,
@@ -95,4 +95,7 @@ pub enum Error {
     InvalidSessionTerms = 41,
     /// An executable pin was requested with the current executable.
     ExecutableAlreadyPinned = 42,
+    /// The supplied ML-DSA signature variant does not match the stored root key variant.
+    /// Cryptographic verification failures abort inside the host `ml_dsa_*_verify` call.
+    MlDsaVerifierMismatch = 43,
 }

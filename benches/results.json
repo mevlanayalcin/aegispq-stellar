@@ -45,67 +45,67 @@
   "host": {
     "status": "testnet_verified",
     "network": "testnet",
-    "generatedAt": "2026-12-14T20:28:27.947Z",
+    "generatedAt": "2026-12-14T21:00:13.663Z",
     "rows": [
       {
         "label": "Ed25519 (account auth)",
         "operation": "settle_invoice",
         "pkBytes": 32,
         "sigBytes": 64,
-        "hostCpuInstructions": 3252928,
+        "hostCpuInstructions": 3245523,
         "readBytes": 144,
         "writeBytes": 4500,
-        "feeStroops": "136523",
-        "clientSignMs": 0.2505884999918635,
-        "clientVerifyMs": 1.082941499997105
+        "feeStroops": "137693",
+        "clientSignMs": 0.2695140000068932,
+        "clientVerifyMs": 1.1503384999959962
       },
       {
         "label": "Ed25519 (source deposit_muxed)",
         "operation": "deposit_muxed",
         "pkBytes": 32,
         "sigBytes": 64,
-        "hostCpuInstructions": 1257476,
+        "hostCpuInstructions": 1257546,
         "readBytes": 144,
         "writeBytes": 524,
-        "feeStroops": "71248",
-        "clientSignMs": 0.2505884999918635,
-        "clientVerifyMs": 1.082941499997105
+        "feeStroops": "71842",
+        "clientSignMs": 0.2695140000068932,
+        "clientVerifyMs": 1.1503384999959962
       },
       {
         "label": "ML-DSA-44 + Ed25519",
         "operation": "set_budget",
         "pkBytes": 1312,
         "sigBytes": 2420,
-        "hostCpuInstructions": 4376131,
+        "hostCpuInstructions": 4375578,
         "readBytes": 0,
         "writeBytes": 2032,
-        "feeStroops": "18711",
-        "clientSignMs": 1.4622600000002421,
-        "clientVerifyMs": 0.5598540000064531
+        "feeStroops": "18712",
+        "clientSignMs": 1.2482754999946337,
+        "clientVerifyMs": 0.6275505000012345
       },
       {
         "label": "ML-DSA-65 + Ed25519",
         "operation": "set_budget",
         "pkBytes": 1952,
         "sigBytes": 3309,
-        "hostCpuInstructions": 5434634,
+        "hostCpuInstructions": 5434653,
         "readBytes": 0,
         "writeBytes": 2672,
-        "feeStroops": "21427",
-        "clientSignMs": 0.9803439999959664,
-        "clientVerifyMs": 0.734375
+        "feeStroops": "21428",
+        "clientSignMs": 1.5736225000000559,
+        "clientVerifyMs": 0.5290105000021867
       },
       {
         "label": "ML-DSA-87 + Ed25519",
         "operation": "set_budget",
         "pkBytes": 2592,
         "sigBytes": 4627,
-        "hostCpuInstructions": 7162893,
+        "hostCpuInstructions": 7162340,
         "readBytes": 0,
         "writeBytes": 3312,
-        "feeStroops": "25372",
-        "clientSignMs": 2.059904000001552,
-        "clientVerifyMs": 0.4940959999948973
+        "feeStroops": "25373",
+        "clientSignMs": 1.7535225000028731,
+        "clientVerifyMs": 0.4981299999926705
       }
     ]
   },

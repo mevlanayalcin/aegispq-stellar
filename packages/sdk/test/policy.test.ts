@@ -279,7 +279,7 @@ describe("settlement policy: session envelope", () => {
     if (!over.allowed) expect(over.code).toBe("EpochLimitExceeded");
   });
 
-  it("resets only when the rolling window has actually elapsed", () => {
+  it("resets only when the fixed 24-hour window has actually elapsed", () => {
     const before = windowAfter(session({ windowSpent: 9n * XLM }), NOW + 1n, 2n * XLM);
     expect(before.windowSpent).toBe(11n * XLM);
     const after = windowAfter(

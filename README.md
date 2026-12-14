@@ -5,14 +5,14 @@
 AegisPQ is an open-source, MIT-licensed Stellar project by
 [@mevlanayalcin](https://github.com/mevlanayalcin). It is a post-quantum invoice
 vault: an ML-DSA root owner approves a merchant invoice and configures bounded
-worker sessions (`per_tx_cap`, 24h `epoch_limit`, allowlists, `expiry_ledger`,
-and immediate `freeze_session` / `revoke_session`). On live Testnet, worker
-accounts settle via `settle_invoice` using worker `sorobanCredentialsAddress`
-signatures checked against those vault-stored session policies; CAP-71
-`SorobanCredentials::AddressWithDelegates` delegation in `__check_auth` is also
-implemented and unit-tested for direct delegated token transfers. Two workers
-may race; exactly one debit survives, and the merchant keeps the independent
-receipt.
+worker sessions (`per_tx_cap`, fixed 24h `epoch_limit`, allowlists,
+`expiry_ledger`, and immediate `freeze_session` / `revoke_session`). On live
+Testnet, worker accounts settle via `settle_invoice` using worker
+`sorobanCredentialsAddress` signatures checked against those vault-stored session
+policies (and `settle_invoice` writes the merchant receipt + emits
+`InvoiceSettled`); CAP-71 `SorobanCredentials::AddressWithDelegates` delegation
+in `__check_auth` is also implemented and unit-tested for direct delegated
+token transfers. Two workers may race; exactly one debit survives.
 
 Everything here runs on **Stellar Testnet / Protocol 30**. Amounts are Testnet
 XLM in stroops and have no market value. The offline demo and CI workflows hold
@@ -30,8 +30,12 @@ It is enforced in the contract, not in a server:
   transaction hash are not identity.
 - `settle_invoice` checks `AlreadyPaid` before it touches a token; a rejected
   invocation rolls back every write.
-- The merchant contract records a write-once receipt keyed by
-  `(payer_vault, invoice_id)`, so a worker that lost the response can recover it.
+- When settled through `settle_invoice`, the merchant contract records a
+  write-once receipt keyed by `(payer_vault, invoice_id)` and emits
+  `InvoiceSettled`, so a worker that lost the response can recover finality.
+  Direct SAC `transfer` paths authorized via root or CAP-71 `__check_auth` mark
+  the invoice `Paid` inside `aegis-vault` without invoking `record_receipt` or
+  emitting `InvoiceSettled`.
 - A duplicate bundle is refused by `assertOneDebitPerInvoice` in the SDK and by
   the contract's own state.
 
@@ -56,7 +60,8 @@ It is enforced in the contract, not in a server:
 ## Quick start
 
 Prerequisites: Node 22+, Rust 1.100.1, `wasm32v1-none`, and (for wasm builds)
-`stellar-cli 30.0.1`.
+`stellar-cli 30.0.1`. On a cold Cargo cache, run `cargo fetch --locked` once
+before offline checks (`cargo test --workspace --offline`).
 
 ```bash
 git clone https://github.com/mevlanayalcin/aegispq-stellar
@@ -77,41 +82,42 @@ For the reviewer matrix:
 ./tests/verify_judges.sh
 ```
 
-Latest verified run (with live Testnet RPC + committed `evidence/testnet/proof.json`):
+Latest verified run (with live Testnet RPC + committed `evidence/testnet/proof.json`, `16 PASS, 0 FAIL, 0 SKIPPED`):
 
 - 41 contract tests (`aegis-vault` 31, `aegis-merchant` 5, `aegis-fleet` 5) + `cargo clippy --all-targets -- -D warnings` clean
 - 70 TypeScript tests (`@aegispq/sdk` 44, `@aegispq/cli` 10, `@aegispq/mcp` 11, `@aegispq/web` 5) + `threat-matrix.mjs` 18/18
-- All 3 release WASMs (`vault` 38,683 B, `merchant` 6,864 B, `fleet` 12,958 B) uploaded, deployed and exercised live on Stellar Testnet Protocol 30
+- All 3 release WASMs (`vault` 38,871 B, `merchant` 6,864 B, `fleet` 12,958 B) uploaded, deployed and exercised live on Stellar Testnet Protocol 30
+- Soroban Testnet RPC retains ~120,959 ledgers (~7 days); `verify_judges.sh` dynamically reads the settle TX hash from `evidence/testnet/proof.json`, queries Soroban RPC (`getTransaction`), falls back to Horizon Testnet (`horizon-testnet.stellar.org/transactions/<hash>`), and reports `SKIPPED` (never `PASS` or false `FAIL`) if both endpoints have expired or Testnet resets or `AEGISPQ_OFFLINE=1` is set.
 
 ## Live Testnet proof (Stellar Protocol 30)
 
-Executed against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, ledgers `6251274–6251294`) from personal deployer `GB7TTOXUFLORTNRRIH5FF665IXTPW2IU5OV5JO2GY7MTLHDP3MD4M4M5`. Full machine-readable record: [`evidence/testnet/proof.json`](evidence/testnet/proof.json).
+Executed against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, ledgers `6251655–6251675`) from personal deployer `GB7TTOXUFLORTNRRIH5FF665IXTPW2IU5OV5JO2GY7MTLHDP3MD4M4M5`. Full machine-readable record (verbatim `scripts/testnet_prove.mjs` output): [`evidence/testnet/proof.json`](evidence/testnet/proof.json).
 
 ### Deployed contracts
 
 | Role | Contract ID | WASM SHA-256 / Link |
 |------|-------------|---------------------|
-| `aegis-fleet` (CAP-85 manager) | `CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL` | [`5c0800ed...51f29`](https://stellar.expert/explorer/testnet/contract/CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL) |
-| `aegis-merchant` (receipt book) | `CC3PT75EHTTQCM2VOAJ7XFQM2EXBYW7MXQG3GGSQ6FLTCHYZCBATF27F` | [`7a6eb156...33ddc`](https://stellar.expert/explorer/testnet/contract/CC3PT75EHTTQCM2VOAJ7XFQM2EXBYW7MXQG3GGSQ6FLTCHYZCBATF27F) |
-| `aegis-vault` v1 (`ExternalRef`) | `CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B` | [`368b4aa6...2c9b1d`](https://stellar.expert/explorer/testnet/contract/CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B) |
-| `aegis-vault` v2 (`Pinned` opt-out) | `CAO55C4JBOGTPPGA7Q52T2Q5XJCFMIQ4O6IDL5LFXEYR4CXSEZRMJBME` | [`368b4aa6...2c9b1d`](https://stellar.expert/explorer/testnet/contract/CAO55C4JBOGTPPGA7Q52T2Q5XJCFMIQ4O6IDL5LFXEYR4CXSEZRMJBME) |
+| `aegis-fleet` (CAP-85 manager) | `CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6` | [`5c0800ed...51f29`](https://stellar.expert/explorer/testnet/contract/CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6) |
+| `aegis-merchant` (receipt book) | `CDUZ43FLNKYXXJYJLNCSKZA2BZVIRK5FD44YH77QEKJS2BYEXGL3XR64` | [`7a6eb156...33ddc`](https://stellar.expert/explorer/testnet/contract/CDUZ43FLNKYXXJYJLNCSKZA2BZVIRK5FD44YH77QEKJS2BYEXGL3XR64) |
+| `aegis-vault` v1 (`ExternalRef`) | `CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU` | [`1fc2e99b...7a2c6a`](https://stellar.expert/explorer/testnet/contract/CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU) |
+| `aegis-vault` v2 (`Pinned` opt-out) | `CDS54I47M25S73WHMONJLZTNPXR3JUWCRDWTOK2RPQQCDAMYCZ5TKC4W` | [`1fc2e99b...7a2c6a`](https://stellar.expert/explorer/testnet/contract/CDS54I47M25S73WHMONJLZTNPXR3JUWCRDWTOK2RPQQCDAMYCZ5TKC4W) |
 | Native XLM SAC | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) |
 
 ### Key live Testnet transactions & verified invariants
 
 | Step | Outcome | Ledger | Proof |
 |------|---------|--------|-------|
-| CAP-85 `register_executable("aegis-vault-v1")` | `SUCCESS` | 6251279 | [`b62c22e7...4c3e`](https://stellar.expert/explorer/testnet/tx/b62c22e7b099a258a6f77483553d473cf04b773ba51188b9d5cd4a9cb6174c3e) |
-| CAP-85 `deploy_vault` v1 (`ExternalRef`) | `SUCCESS` | 6251280 | [`aa4d3a4d...10df`](https://stellar.expert/explorer/testnet/tx/aa4d3a4d97babde3ebf848ceb72bf67fa2f2c2764798e869cdcff947d1f110df) |
-| Root `approve_invoice #1` (ML-DSA-65 + Ed25519) | `SUCCESS` | 6251283 | [`887833dd...7b31`](https://stellar.expert/explorer/testnet/tx/887833ddc599832663725930755ecff59b16605548989dab6b5f8ee847957b31) |
-| **Worker A `settle_invoice #1` (10M stroops)** | `SUCCESS` | 6251286 | [`7310f4ad...5ac6`](https://stellar.expert/explorer/testnet/tx/7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6) |
+| CAP-85 `register_executable("aegis-vault-v1")` | `SUCCESS` | 6251660 | [`1adf3f62...9b17`](https://stellar.expert/explorer/testnet/tx/1adf3f62ba5f0ed3293d76dcfd40d6b5be06059afac383517bf7bf24342f9b17) |
+| CAP-85 `deploy_vault` v1 (`ExternalRef`) | `SUCCESS` | 6251661 | [`cf457a3f...fa50`](https://stellar.expert/explorer/testnet/tx/cf457a3ffcddaee3d278e3cdc1da5523722e8a4b491f6c0e7368c1a1a724fa50) |
+| Root `approve_invoice #1` (ML-DSA-65 + Ed25519) | `SUCCESS` | 6251664 | [`539f36f2...76d6`](https://stellar.expert/explorer/testnet/tx/539f36f21458c6eddcab83cc39f96fe4843bd60ca5755958020182c9bc3776d6) |
+| **Worker A `settle_invoice #1` (10M stroops)** | `SUCCESS` (`feeCharged` 415,205 stroops) | 6251667 | [`12e6f6f0...5846`](https://stellar.expert/explorer/testnet/tx/12e6f6f039ff864b6b6d0c850cbe1e454b04bceda12be230e443745f62735846) |
 | **Worker B duplicate `settle_invoice #1`** | Rejected (`Error(Contract, #22)`) | RPC sim (pre-freeze) | `spent == 10000000`, `merchant.balance == 10000000` |
-| CAP-84 `deposit_muxed` to `W...` (`id=42`, 5M stroops) | `SUCCESS` | 6251287 | [`3d51a331...c093`](https://stellar.expert/explorer/testnet/tx/3d51a33193913e6d008b6f2bd8b486ce6239c70ad0aac1956dd79d13aa36c093) |
-| Root `approve_invoice #3` (unpaid freeze test target) | `SUCCESS` | 6251288 | [`ed65a99e...9b92`](https://stellar.expert/explorer/testnet/tx/ed65a99e503c7df0627ea431b08521243500a0d83b582928f2e4212206899b92) |
-| Immediate timelock-free `freeze_session(Worker B, true)` | `SUCCESS` (`lastModifiedLedgerSeq == 6251289`, no timelock) | 6251289 | [`c61934d5...32be`](https://stellar.expert/explorer/testnet/tx/c61934d55f189a976afed8258b04cbd057c66aaee2bdd509b684cd02a5e432be) |
-| Post-freeze Worker B settle attempt on unpaid invoice #3 | Rejected (`Error(Contract, #15)` `SessionFrozen`) | RPC sim (after ledger 6251289) | Same-ledger rejection tested in `test_frozen_session_rejected_same_ledger` |
-| CAP-85 `extend_executable_ref_ttl` (`+10,001` ledgers) | `SUCCESS` | 6251290 | [`76ac24da...42dd`](https://stellar.expert/explorer/testnet/tx/76ac24dadd8f97fc392e26136b051948bdf24043d290342161dc5e448d0d42dd) |
-| CAP-85 `detach_to_pinned_wasm` (vault v2 opt-out) | `SUCCESS` (`Attached` -> `Pinned`) | 6251291 | [`32d1deec...b23e`](https://stellar.expert/explorer/testnet/tx/32d1deecddf84766f2a6135a0066ea25e928ecd7fcc5f20f746900c9af4eb23e) |
+| CAP-84 `deposit_muxed` to `W...` (`id=42`, 5M stroops) | `SUCCESS` | 6251668 | [`b504451b...993d`](https://stellar.expert/explorer/testnet/tx/b504451b1b6f0802599423e368ae107573acd72596333a2fd024a3557a3a993d) |
+| Root `approve_invoice #3` (unpaid freeze test target) | `SUCCESS` | 6251669 | [`795b4a78...beeb`](https://stellar.expert/explorer/testnet/tx/795b4a78256c406d0600dae5bd1d3ff04970f7e82ce53b25f9749f54ee4fbeeb) |
+| Immediate timelock-free `freeze_session(Worker B, true)` | `SUCCESS` (`lastModifiedLedgerSeq == 6251670`, no timelock) | 6251670 | [`f4001752...d52c`](https://stellar.expert/explorer/testnet/tx/f4001752a593c937ee6a8b009e90bb72d673275a6e0721e7af5940542f00d52c) |
+| Post-freeze Worker B settle attempt on unpaid invoice #3 | Rejected (`Error(Contract, #15)` `SessionFrozen`) | RPC sim (after ledger 6251670) | Same-ledger rejection tested in `test_frozen_session_rejected_same_ledger` |
+| CAP-85 `extend_executable_ref_ttl` (`+10,001` ledgers) | `SUCCESS` | 6251671 | [`034aa3ac...85fb`](https://stellar.expert/explorer/testnet/tx/034aa3aca0b03cd15369438435516586efef6779a3057b3678623a65e5b585fb) |
+| CAP-85 `detach_to_pinned_wasm` (vault v2 opt-out) | `SUCCESS` (`Attached` -> `Pinned`) | 6251672 | [`4e667f77...f312`](https://stellar.expert/explorer/testnet/tx/4e667f77221e7bb3b8064ec55769290d15886afc4ffe55641175d8ee1a88f312) |
 
 ## Protocol 30 host cost benchmark (live Testnet RPC simulation)
 
@@ -119,22 +125,26 @@ Measured against deployed Testnet vaults (`evidence/testnet/benchmark.json`):
 
 | Scheme / Operation | pk (B) | sig (B) | Host CPU insns | Write (B) | Resource Fee (`minResourceFee`) | Client sign / verify |
 |--------------------|--------|---------|----------------|-----------|----------------------------------|----------------------|
-| `Ed25519` (worker `settle_invoice`) | 32 | 64 | 3,252,928 | 4,500 | 136,523 stroops | 0.251 ms / 1.083 ms |
-| `Ed25519` (source `deposit_muxed`) | 32 | 64 | 1,257,476 | 524 | 71,248 stroops | 0.251 ms / 1.083 ms |
-| `ML-DSA-44 + Ed25519` (root `set_budget`) | 1,312 | 2,420 | 4,376,131 | 2,032 | 18,711 stroops | 1.462 ms / 0.560 ms |
-| `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,434,634 | 2,672 | 21,427 stroops | 0.980 ms / 0.734 ms |
-| `ML-DSA-87 + Ed25519` (root `set_budget`) | 2,592 | 4,627 | 7,162,893 | 3,312 | 25,372 stroops | 2.060 ms / 0.494 ms |
+| `Ed25519` (worker `settle_invoice`) | 32 | 64 | 3,245,523 | 4,500 | 137,693 stroops | 0.270 ms / 1.150 ms |
+| `Ed25519` (source `deposit_muxed`) | 32 | 64 | 1,257,546 | 524 | 71,842 stroops | 0.270 ms / 1.150 ms |
+| `ML-DSA-44 + Ed25519` (root `set_budget`) | 1,312 | 2,420 | 4,375,578 | 2,032 | 18,712 stroops | 1.248 ms / 0.628 ms |
+| `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,434,653 | 2,672 | 21,428 stroops | 1.574 ms / 0.529 ms |
+| `ML-DSA-87 + Ed25519` (root `set_budget`) | 2,592 | 4,627 | 7,162,340 | 3,312 | 25,373 stroops | 1.754 ms / 0.498 ms |
 
-Notes: `benchmark.json` reports Soroban `simulateTransaction.minResourceFee` (resource fee excluding inclusion fee), whereas `proof.json` transactions report `resultXdr.feeCharged` (inclusion fee + resource fee). `deposit_muxed` touches the SAC persistent balance entry (higher persistent-entry rent cost, even though its `writeBytes` is smaller at 524 B vs 2,032–3,312 B for `set_budget`), so host CPU instructions provide the clearest measure of ML-DSA verifier cost.
+Notes: `benchmark.json` reports Soroban `simulateTransaction.minResourceFee` (the pre-refund simulated resource-fee upper bound excluding inclusion fee), whereas `proof.json` transactions report `resultXdr.feeCharged` (inclusion fee + actual non-refunded resource fee after ledger-close refund of unused write/rent budget, which is why Worker A's final `feeCharged` of 415,205 stroops is lower than its simulated `minResourceFee` of 479,630 stroops). `deposit_muxed` touches the SAC persistent balance entry (higher persistent-entry rent cost, even though its `writeBytes` is smaller at 524 B vs 2,032–3,312 B for `set_budget`), so host CPU instructions provide the clearest measure of ML-DSA verifier cost.
 
 ## The vertical slice
 
 1. The owner signs `approve_invoice(merchant, id, token, amount, deadline, agents)`.
-2. The owner registers a delegate session: per-transaction cap, rolling day
-   limit, token destination allowlists and an expiry ledger.
+2. The owner registers a delegate session: per-transaction cap, fixed 24h
+   epoch window limit (tumbling 86,400 s window starting at `window_start`; see
+   `docs/THREAT_MODEL.md` for the boundary trade-off), token/destination
+   allowlists and an expiry ledger.
 3. Worker A signs `settle_invoice(worker, muxed_merchant, id, amount)`. The vault
    transfers through the token SAC to `<merchant, id>`, marks the invoice paid
-   and increments `spent`.
+   and increments `spent`, then calls `aegis-merchant::record_receipt` and emits
+   `InvoiceSettled`. (Direct SAC `transfer` calls via `__check_auth` also enforce
+   `AlreadyPaid` inside the vault but do not invoke `record_receipt`.)
 4. Worker B retries the same invoice. The vault returns `AlreadyPaid (22)` and no
    second transfer happens.
 5. Worker B reads the merchant receipt `(vault, id)` and learns the settlement

@@ -724,7 +724,7 @@ impl AegisVault {
         let budget: i128 = env.storage().instance().get(&DataKey::Budget).unwrap_or(0);
 
         // Per-session envelope. The delegate may only pay listed destinations in
-        // listed tokens, up to a per-transfer cap and a rolling window limit.
+        // listed tokens, up to a per-transfer cap and a fixed 24-hour window limit.
         let mut updated_session: Option<Session> = None;
         if let Some(s) = session {
             let delegate = worker.ok_or(Error::SessionNotFound)?;
@@ -933,21 +933,14 @@ impl CustomAccountInterface for AegisVault {
             }
             let message = auth_message(&env, stored_level, &signature_payload);
             let context = domain_context(&env);
-            if !verify_ml_dsa(&env, &root_key, &signatures.ml_dsa, &message, &context) {
-                return Err(Error::LevelMismatch);
-            }
+            verify_ml_dsa(&env, &root_key, &signatures.ml_dsa, &message, &context)?;
             let classical_key: Option<ClassicalKey> = env
                 .storage()
                 .instance()
                 .get(&DataKey::ClassicalKey)
                 .ok_or(Error::ClassicalNotConfigured)?;
-            if let ClassicalSignature::None = signatures.classical {
-                return Err(Error::ClassicalSignatureRequired);
-            }
             let key = classical_key.ok_or(Error::ClassicalNotConfigured)?;
-            if !verify_classical(&env, &key, &signatures.classical, &message) {
-                return Err(Error::ClassicalVerifierMismatch);
-            }
+            verify_classical(&env, &key, &signatures.classical, &message)?;
 
             let this = env.current_contract_address();
             for context in auth_contexts.iter() {

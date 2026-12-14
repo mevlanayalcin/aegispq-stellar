@@ -14,7 +14,7 @@ matrix cannot drift away from the code.
 | 6 | `CreateContractHostFn` / `CreateContractWithCtorHostFn` smuggled in `auth_contexts` | Context validation | Reject those variants unless root-authorized | `test_create_contract_context_blocked` |
 | 7 | Delegate abuse via `AddressWithDelegates` carrying extra delegates | Delegate set integrity | Sorted, unique delegate list checked against the registered set on root-only actions | `test_delegate_list_tamper_rejected` |
 | 8 | Per-transaction cap bypass by splitting | Spend cap integrity | `per_tx_cap` enforced on every settlement; checked i128 arithmetic | `proptest_per_tx_cap_never_exceeded` |
-| 9 | Rolling 24 h limit bypass at the timestamp edge | Epoch accounting | Window keyed on `env.ledger().timestamp()`; boundary ledgers tested | `proptest_epoch_24h_limit_holds` |
+| 9 | Fixed 24 h window limit bypass at the timestamp edge | Epoch accounting | Fixed 86,400 s window keyed on `env.ledger().timestamp()`; boundary ledgers tested | `proptest_epoch_24h_limit_holds` |
 | 10 | Expired session still authorizes | Expiry enforcement | `expiry_ledger` compared with the current ledger, fail closed | `test_expired_session_rejected` |
 | 11 | Frozen or revoked session transacts before propagation | Instant revocation | Root `freeze_session` takes effect in the same ledger; no timelock | `test_frozen_session_rejected_same_ledger` |
 | 12 | Muxed sub-account accounting collision | CAP-84 keying | Storage keyed by `(muxed.address(), muxed.id())`, never by a raw muxed value | `test_muxed_id_collision_isolated` |
@@ -24,6 +24,8 @@ matrix cannot drift away from the code.
 | 16 | Executable reference tag archived to brick vaults | Reference lifecycle | Archive requires the root AND-mode proof; restore path tested | `test_executable_ref_archive_requires_and_mode` |
 | 17 | Storage TTL expiry bricks vault state | Persistence | TTL extension on every mutating entrypoint; constants tested at the boundary | `test_ttl_extension_at_boundary` |
 | 18 | Integer overflow in amount accounting | Arithmetic safety | `overflow-checks = true`; checked math on every i128 path | `proptest_no_arithmetic_overflow` |
+
+> **Fixed 24h Epoch Window Boundary Note:** `epoch_limit` uses a fixed (tumbling) 86,400-second window starting at `window_start` rather than a sliding ring buffer so per-session persistent state remains O(1). Across a boundary (`window_start + 86_399` and `window_start + 86_400`), a delegate can spend up to `2 × epoch_limit`; pair `epoch_limit` with `per_tx_cap` and vault `budget` to bound burst exposure.
 
 ## Vertical slice
 

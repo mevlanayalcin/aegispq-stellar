@@ -14,7 +14,7 @@ stellar 30.0.1 (f2a7b74175c34585f3b30a1abf42a2d41cbcc390)
 target wasm32v1-none installed
 ```
 
-All contract WASM builds and tests ran with `stellar` installed on `PATH`.
+All contract WASM builds and tests ran with `stellar` installed on `PATH`. On a cold Cargo cache, run `cargo fetch --locked` once before running `cargo test --workspace --offline`.
 
 ## Contract tests
 
@@ -83,7 +83,7 @@ npm run build
 ```
 
 Both PASS. `npm run build` emits `packages/*/dist` and `apps/web/dist`
-(683 modules, `dist/assets/index-*.js` 812.34 kB / 190.70 kB gzip).
+(683 modules, `dist/assets/index-*.js` 812.36 kB / 190.71 kB gzip).
 
 ## wasm
 
@@ -97,8 +97,8 @@ All PASS. Vault output:
 
 ```
 Wasm File: target/wasm32v1-none/release/aegis_vault.wasm
-Wasm Hash: 368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d
-Wasm Size: 38683 bytes optimized (original size was 43581 bytes)
+Wasm Hash: 1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a
+Wasm Size: 38871 bytes optimized (original size was 43778 bytes)
 Exported Functions: 23 found
 ```
 
@@ -121,29 +121,29 @@ Two measurements are provided:
 
 | Scheme / Operation | pk (B) | sig (B) | Host CPU insns | Read (B) | Write (B) | `minResourceFee` (stroops) |
 |--------------------|--------|---------|----------------|----------|-----------|----------------------------|
-| `Ed25519` (worker `settle_invoice`) | 32 | 64 | 3,252,928 | 144 | 4,500 | 136,523 |
-| `Ed25519` (source `deposit_muxed`) | 32 | 64 | 1,257,476 | 144 | 524 | 71,248 |
-| `ML-DSA-44 + Ed25519` (root `set_budget`) | 1,312 | 2,420 | 4,376,131 | 0 | 2,032 | 18,711 |
-| `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,434,634 | 0 | 2,672 | 21,427 |
-| `ML-DSA-87 + Ed25519` (root `set_budget`) | 2,592 | 4,627 | 7,162,893 | 0 | 3,312 | 25,372 |
+| `Ed25519` (worker `settle_invoice`) | 32 | 64 | 3,245,523 | 144 | 4,500 | 137,693 |
+| `Ed25519` (source `deposit_muxed`) | 32 | 64 | 1,257,546 | 144 | 524 | 71,842 |
+| `ML-DSA-44 + Ed25519` (root `set_budget`) | 1,312 | 2,420 | 4,375,578 | 0 | 2,032 | 18,712 |
+| `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,434,653 | 0 | 2,672 | 21,428 |
+| `ML-DSA-87 + Ed25519` (root `set_budget`) | 2,592 | 4,627 | 7,162,340 | 0 | 3,312 | 25,373 |
 
 No host number is estimated; every host row comes directly from live `simulateTransaction` on `https://soroban-testnet.stellar.org`.
 
 ## Testnet status (Live Verified — Protocol 30)
 
-Executed via `node scripts/testnet_prove.mjs` against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, ledgers `6251274–6251294`). Full machine-readable evidence is committed at `evidence/testnet/proof.json` and `evidence/testnet/benchmark.json`:
+Executed via `node scripts/testnet_prove.mjs` against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, ledgers `6251655–6251675`). Committed `evidence/testnet/proof.json` and `evidence/testnet/benchmark.json` are unmodified byte-for-byte generator output; `simulation.error` strings are stored verbatim (Protocol 30 returns single-line `"HostError: Error(Contract, #22)"` / `"HostError: Error(Contract, #15)"` without diagnostic event trailers, while `--self-check` also validates multi-line parsing).
 
-- `aegis-fleet`: `CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL`
-- `aegis-merchant`: `CC3PT75EHTTQCM2VOAJ7XFQM2EXBYW7MXQG3GGSQ6FLTCHYZCBATF27F`
-- `aegis-vault-v1` (CAP-85 `ExternalRef`): `CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B`
-- `aegis-vault-v2` (CAP-85 `Pinned` opt-out): `CAO55C4JBOGTPPGA7Q52T2Q5XJCFMIQ4O6IDL5LFXEYR4CXSEZRMJBME`
-- Worker A `settle_invoice #1`: `7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6` (`SUCCESS`, ledger `6251286`, `feeCharged` `411014` stroops)
+- `aegis-fleet`: `CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6`
+- `aegis-merchant`: `CDUZ43FLNKYXXJYJLNCSKZA2BZVIRK5FD44YH77QEKJS2BYEXGL3XR64`
+- `aegis-vault-v1` (CAP-85 `ExternalRef`): `CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU`
+- `aegis-vault-v2` (CAP-85 `Pinned` opt-out): `CDS54I47M25S73WHMONJLZTNPXR3JUWCRDWTOK2RPQQCDAMYCZ5TKC4W`
+- Worker A `settle_invoice #1`: `12e6f6f039ff864b6b6d0c850cbe1e454b04bceda12be230e443745f62735846` (`SUCCESS`, ledger `6251667`, `feeCharged` `415,205` stroops vs simulated `minResourceFee` `479,630` stroops; under Soroban Protocol 20+ fee refund rules, unused simulated write/rent budget is refunded at ledger close so final `feeCharged` is lower than `minResourceFee`)
 - Worker B duplicate `settle_invoice #1` (pre-freeze): `HostError: Error(Contract, #22)` (`AlreadyPaid`), `vault.spent` unchanged at `10000000`
-- CAP-84 `deposit_muxed` `W...(id=42)`: `3d51a33193913e6d008b6f2bd8b486ce6239c70ad0aac1956dd79d13aa36c093` (ledger `6251287`)
-- Root `approve_invoice #3` (unpaid target): `ed65a99e503c7df0627ea431b08521243500a0d83b582928f2e4212206899b92` (ledger `6251288`)
-- Emergency `freeze_session`: `c61934d55f189a976afed8258b04cbd057c66aaee2bdd509b684cd02a5e432be` (`lastModifiedLedgerSeq == 6251289`), followed by post-freeze Worker B rejection on unpaid invoice #3: `HostError: Error(Contract, #15)` (`SessionFrozen`)
-- CAP-85 `extend_executable_ref_ttl`: `76ac24dadd8f97fc392e26136b051948bdf24043d290342161dc5e448d0d42dd` (`liveUntilLedgerSeq` `6372238` -> `6382239`, ledger `6251290`)
-- CAP-85 `detach_to_pinned_wasm`: `32d1deecddf84766f2a6135a0066ea25e928ecd7fcc5f20f746900c9af4eb23e` (`Attached` -> `Pinned`, ledger `6251291`)
+- CAP-84 `deposit_muxed` `W...(id=42)`: `b504451b1b6f0802599423e368ae107573acd72596333a2fd024a3557a3a993d` (ledger `6251668`)
+- Root `approve_invoice #3` (unpaid target): `795b4a78256c406d0600dae5bd1d3ff04970f7e82ce53b25f9749f54ee4fbeeb` (ledger `6251669`)
+- Emergency `freeze_session`: `f4001752a593c937ee6a8b009e90bb72d673275a6e0721e7af5940542f00d52c` (`lastModifiedLedgerSeq == 6251670`), followed by post-freeze Worker B rejection on unpaid invoice #3: `HostError: Error(Contract, #15)` (`SessionFrozen`)
+- CAP-85 `extend_executable_ref_ttl`: `034aa3aca0b03cd15369438435516586efef6779a3057b3678623a65e5b585fb` (`liveUntilLedgerSeq` `6372619` -> `6382620`, ledger `6251671`)
+- CAP-85 `detach_to_pinned_wasm`: `4e667f77221e7bb3b8064ec55769290d15886afc4ffe55641175d8ee1a88f312` (`Attached` -> `Pinned`, ledger `6251672`)
 
 Operators can re-run or extend with their own funded key via `scripts/testnet_prove.mjs` or the CLI:
 
@@ -161,9 +161,8 @@ aegispq receipt --merchant C... --vault C... --invoice 1 --state state.json
 
 ## Edge cases and risks
 
-- **Live Testnet contracts.** Deployed contracts run on Stellar Testnet with zero-value Testnet XLM; Testnet state resets periodically on Stellar protocol resets.
+- **Live Testnet contracts & RPC retention.** Deployed contracts run on Stellar Testnet with zero-value Testnet XLM. Soroban Testnet RPC retains ~120,959 ledgers (~7 days) and Testnet resets periodically; `./tests/verify_judges.sh` and `scripts/collect-evidence.mjs` verify `evidence/testnet/proof.json` locally first, then dynamically look up `workerATxHash` on Soroban Testnet RPC with automatic Horizon Testnet archival fallback (`https://horizon-testnet.stellar.org`), reporting `SKIPPED` (never `PASS` or false `FAIL`) if both endpoints report `NOT_FOUND`/404, are unreachable, or `AEGISPQ_OFFLINE=1` is set.
 - **Offline fixture.** `tests/fixtures/state.json` is Testnet-shaped and marked as a fixture for deterministic CI dry-runs.
 - **Browser mirror.** `apps/web` runs the same `@aegispq/sdk` policy evaluator locally, while the Soroban contract re-checks every condition on-chain.
-- **`AEGISPQ_OFFLINE=1` option.** `./tests/verify_judges.sh` verifies `evidence/testnet/proof.json` against live Testnet RPC unless `AEGISPQ_OFFLINE=1` or network is unreachable.
 - **Protocol 30 dependency.** Contracts pin `soroban-sdk = "=30.0.0"`; the wasm build requires `stellar-cli >= 30.0.0`.
-- **Receipts are merchant-side.** A malicious merchant could refuse to record a receipt; the vault's paid state and the token transfer still prove the debit. Recovery assumes the merchant contract was invoked in the same settlement.
+- **Receipts belong to `settle_invoice`.** A malicious merchant could refuse to record a receipt, and direct SAC `transfer` invocations via root or CAP-71 `__check_auth` mark the invoice `Paid` inside `aegis-vault` without invoking `aegis-merchant::record_receipt` or emitting `InvoiceSettled`. Recovery assumes settlement went through `settle_invoice`.

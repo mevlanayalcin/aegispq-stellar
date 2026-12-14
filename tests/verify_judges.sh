@@ -48,7 +48,21 @@ echo "rust: $(rustc --version 2>/dev/null || echo missing)"
 echo "node: $(node --version 2>/dev/null || echo missing)"
 echo
 
-run "contract tests (41 tests)" cargo-test cargo test --workspace --offline
+run_cargo_tests() {
+  cargo test --workspace --offline
+}
+if run_cargo_tests >"$LOG_DIR/cargo-test" 2>&1; then
+  rust_total=$(node -e 'const fs=require("fs");const s=fs.readFileSync(process.argv[1],"utf8");let sum=0;for(const m of s.matchAll(/test result: ok\. (\d+) passed; 0 failed;/g))sum+=Number(m[1]);if(sum<41||/test result: FAILED/.test(s))process.exit(1);console.log(sum);' "$LOG_DIR/cargo-test" 2>/dev/null)
+  if [ -n "${rust_total:-}" ]; then
+    record "contract tests ($rust_total passed)" "PASS" "cargo test --workspace --offline"
+  else
+    record "contract tests (expected >=41 passed)" "FAIL" "count mismatch"
+    tail -30 "$LOG_DIR/cargo-test" >&2
+  fi
+else
+  record "contract tests" "FAIL" "cargo test failed"
+  tail -30 "$LOG_DIR/cargo-test" >&2
+fi
 run "contract clippy (deny warnings)" clippy cargo clippy --workspace --all-targets --offline -- -D warnings
 run "threat matrix 18/18 + vertical slice IDs" matrix node tests/threat-matrix.mjs
 run "SDK tests" sdk-test npm test -w @aegispq/sdk
@@ -68,40 +82,33 @@ else
   skip "stellar contract build" "stellar CLI not on PATH"
 fi
 
-check_testnet_proof() {
-  node -e '
-    const fs = require("fs");
-    const proof = JSON.parse(fs.readFileSync("evidence/testnet/proof.json", "utf8"));
-    const bench = JSON.parse(fs.readFileSync("evidence/testnet/benchmark.json", "utf8"));
-    if (proof.status !== "testnet_verified" || proof.protocolVersion !== 30) process.exit(2);
-    if (!proof.contracts["aegis-vault-v1"]?.contractId?.startsWith("C")) process.exit(3);
-    if (!proof.invariantsVerified?.verticalSliceOneInvoiceTwoWorkersOneDebit) process.exit(4);
-    if (proof.evidence?.verticalSlice?.workerBSimulation?.matchedContractError !== "HostError: Error(Contract, #22)") process.exit(4);
-    if (proof.evidence?.sessionFreeze?.matchedPostFreezeContractError !== "HostError: Error(Contract, #15)") process.exit(4);
-    if (bench.status !== "testnet_verified" || bench.rows.length !== 5) process.exit(5);
-    console.log("contracts:", Object.keys(proof.contracts).length, "txs:", proof.transactions.length, "benchRows:", bench.rows.length);
-  ' || return 1
-  if [ "${AEGISPQ_OFFLINE:-0}" != "1" ] && command -v curl >/dev/null 2>&1; then
-    local settle_tx="7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6"
-    local rpc_resp
-    if rpc_resp=$(curl -sf -m 8 -X POST https://soroban-testnet.stellar.org \
-      -H "Content-Type: application/json" \
-      -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getTransaction\",\"params\":{\"hash\":\"$settle_tx\"}}" 2>/dev/null); then
-      echo "$rpc_resp" | grep -q '"status":"SUCCESS"' || { echo "Live Testnet TX verification failed: $rpc_resp"; return 1; }
-      echo "live RPC verified TX $settle_tx == SUCCESS"
+if [ -f "evidence/testnet/proof.json" ] && [ -f "evidence/testnet/benchmark.json" ]; then
+  run "Testnet proof & benchmark integrity" testnet-integrity node scripts/check-testnet-proof.mjs --offline
+  if [ -s "$LOG_DIR/testnet-integrity" ]; then
+    sed 's/^/  /' "$LOG_DIR/testnet-integrity"
+  fi
+  if [ "${AEGISPQ_OFFLINE:-0}" = "1" ]; then
+    skip "Live Testnet RPC / archival Horizon check" "AEGISPQ_OFFLINE=1"
+  else
+    start=$(date +%s)
+    node scripts/check-testnet-proof.mjs --live >"$LOG_DIR/testnet-live" 2>&1
+    live_rc=$?
+    end=$(date +%s)
+    if [ "$live_rc" -eq 0 ]; then
+      record "Live Testnet RPC / archival Horizon check" "PASS" "$((end - start))s"
+      sed 's/^/  /' "$LOG_DIR/testnet-live"
+    elif [ "$live_rc" -eq 3 ]; then
+      reason=$(cat "$LOG_DIR/testnet-live")
+      skip "Live Testnet RPC / archival Horizon check" "${reason#SKIPPED: }"
     else
-      echo "RPC unreachable; verified committed evidence/testnet/proof.json locally"
+      record "Live Testnet RPC / archival Horizon check" "FAIL" "$((end - start))s"
+      echo "--- Live Testnet RPC / archival Horizon check failed ---" >&2
+      tail -30 "$LOG_DIR/testnet-live" >&2
     fi
   fi
-}
-
-if [ -f "evidence/testnet/proof.json" ] && [ -f "evidence/testnet/benchmark.json" ]; then
-  run "Testnet proof & RPC settlement check" testnet-proof check_testnet_proof
-  if [ -s "$LOG_DIR/testnet-proof" ]; then
-    sed 's/^/  /' "$LOG_DIR/testnet-proof"
-  fi
 else
-  skip "Testnet proof & RPC settlement check" "evidence/testnet/proof.json absent"
+  skip "Testnet proof & benchmark integrity" "evidence/testnet/proof.json absent"
+  skip "Live Testnet RPC / archival Horizon check" "evidence/testnet/proof.json absent"
 fi
 
 printf '\n%-8s %-38s %s\n' "RESULT" "CHECK" "DETAIL"

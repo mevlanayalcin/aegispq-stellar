@@ -1312,7 +1312,7 @@ proptest! {
         }
     }
 
-    /// The rolling 24 hour window holds across arbitrary gaps, and only restarts
+    /// The fixed 24 hour window holds across arbitrary gaps, and only restarts
     /// once a full day has elapsed.
     #[test]
     fn proptest_epoch_24h_limit_holds(
@@ -1338,7 +1338,7 @@ proptest! {
                 window_spent = 0;
             }
             f.approve_invoice(&f.merchant, invoice_id, amount, deadline, &agents).unwrap();
-            // Mirror the order of the contract's own checks: the rolling window
+            // Mirror the order of the contract's own checks: the fixed window
             // is evaluated before the vault budget.
             let window_ok = window_spent + amount <= epoch_limit;
             let budget_ok = total_spent + amount <= BUDGET;

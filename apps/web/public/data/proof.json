@@ -1,32 +1,32 @@
 {
   "status": "testnet_verified",
   "network": "testnet",
-  "generatedAt": "2026-12-14T20:28:27.947Z",
+  "generatedAt": "2026-12-14T21:00:13.663Z",
   "protocolVersion": 30,
   "deployerPublicKey": "GB7TTOXUFLORTNRRIH5FF665IXTPW2IU5OV5JO2GY7MTLHDP3MD4M4M5",
   "rpcOrigin": "https://soroban-testnet.stellar.org",
   "contracts": {
     "aegis-fleet": {
-      "contractId": "CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL",
+      "contractId": "CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6",
       "wasmHash": "5c0800ed8580cdb55f2b1138650d84d6e149d2484aebdd869ab7fc562d551f29",
       "label": "AegisPQ fleet manager (CAP-85 executable references)",
       "note": "root Dsa65 + Ed25519, vault tag aegis-vault-v1"
     },
     "aegis-merchant": {
-      "contractId": "CC3PT75EHTTQCM2VOAJ7XFQM2EXBYW7MXQG3GGSQ6FLTCHYZCBATF27F",
+      "contractId": "CDUZ43FLNKYXXJYJLNCSKZA2BZVIRK5FD44YH77QEKJS2BYEXGL3XR64",
       "wasmHash": "7a6eb156ce673f39ebaf436521bc3c7f2d6b83fb06ed17da3e162104e0633ddc",
       "label": "AegisPQ merchant receiver",
       "note": "native XLM SAC receipt book"
     },
     "aegis-vault-v1": {
-      "contractId": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
-      "wasmHash": "368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d",
+      "contractId": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
+      "wasmHash": "1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a",
       "label": "aegis-vault v1",
       "note": "deployed by aegis-fleet via CAP-85 ExternalRef; root Dsa65 + Ed25519"
     },
     "aegis-vault-v2": {
-      "contractId": "CAO55C4JBOGTPPGA7Q52T2Q5XJCFMIQ4O6IDL5LFXEYR4CXSEZRMJBME",
-      "wasmHash": "368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d",
+      "contractId": "CDS54I47M25S73WHMONJLZTNPXR3JUWCRDWTOK2RPQQCDAMYCZ5TKC4W",
+      "wasmHash": "1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a",
       "label": "aegis-vault v2 (opt-out pinned)",
       "note": "detached from fleet tag to pinned wasm"
     },
@@ -38,238 +38,238 @@
   },
   "transactions": [
     {
-      "hash": "99ff51c5ef8dce1e817a07842c7f0ca17769bbd2928cf12a82e983d8fc2b2d55",
+      "hash": "f5c8b81f102028b16b2206ec2f7ece35b223616f2070d4252a80cb35ea4eb507",
       "label": "upload aegis_vault.wasm",
-      "ledger": 6251274,
+      "ledger": 6251655,
       "status": "SUCCESS",
       "contract": "wasm:aegis_vault.wasm",
       "fn": "uploadContractWasm",
-      "feeStroops": "96154",
-      "minResourceFeeStroops": "108639",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/99ff51c5ef8dce1e817a07842c7f0ca17769bbd2928cf12a82e983d8fc2b2d55"
+      "feeStroops": "67914444",
+      "minResourceFeeStroops": "78097025",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/f5c8b81f102028b16b2206ec2f7ece35b223616f2070d4252a80cb35ea4eb507"
     },
     {
-      "hash": "64a2bcc2d093699ee7260ce8dadd76b20ab09208a9ce5b12e7174d7d48060c09",
+      "hash": "e97415f8388999299ee076e2af22f6a38f68258f5d3485cf119b255d7a9e0c4f",
       "label": "upload aegis_merchant.wasm",
-      "ledger": 6251275,
+      "ledger": 6251656,
       "status": "SUCCESS",
       "contract": "wasm:aegis_merchant.wasm",
       "fn": "uploadContractWasm",
       "feeStroops": "18432",
       "minResourceFeeStroops": "23981",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/64a2bcc2d093699ee7260ce8dadd76b20ab09208a9ce5b12e7174d7d48060c09"
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/e97415f8388999299ee076e2af22f6a38f68258f5d3485cf119b255d7a9e0c4f"
     },
     {
-      "hash": "ba148e657ab3a57b9468be9e91147c61b8c095034de00b5a186efc47abadb962",
+      "hash": "0d32b2aee3b22a8c905c761a70b8d7568051dd19a681d1a3d57ccc96fbaa0f43",
       "label": "upload aegis_fleet.wasm",
-      "ledger": 6251276,
+      "ledger": 6251657,
       "status": "SUCCESS",
       "contract": "wasm:aegis_fleet.wasm",
       "fn": "uploadContractWasm",
       "feeStroops": "33322",
       "minResourceFeeStroops": "40200",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/ba148e657ab3a57b9468be9e91147c61b8c095034de00b5a186efc47abadb962"
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/0d32b2aee3b22a8c905c761a70b8d7568051dd19a681d1a3d57ccc96fbaa0f43"
     },
     {
-      "hash": "c94b76695da983bd123b382dc33f55836accb45e81ff19a40e84b7adea8b5764",
+      "hash": "4ddbabb06f10056d691a0f33a9fc0ec5ec845e8bfc1b7096cab5c150751918ac",
       "label": "deploy aegis-merchant",
-      "ledger": 6251277,
+      "ledger": 6251658,
       "status": "SUCCESS",
-      "contract": "CC3PT75EHTTQCM2VOAJ7XFQM2EXBYW7MXQG3GGSQ6FLTCHYZCBATF27F",
+      "contract": "CDUZ43FLNKYXXJYJLNCSKZA2BZVIRK5FD44YH77QEKJS2BYEXGL3XR64",
       "fn": "createCustomContract",
-      "feeStroops": "80880",
+      "feeStroops": "81700",
       "minResourceFeeStroops": null,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/c94b76695da983bd123b382dc33f55836accb45e81ff19a40e84b7adea8b5764"
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/4ddbabb06f10056d691a0f33a9fc0ec5ec845e8bfc1b7096cab5c150751918ac"
     },
     {
-      "hash": "8c01f7e4b0ad7b2345dfac28d3a88c19f7279de4e722537b94f18c0aafcc58b5",
+      "hash": "829146edece2b7c6ac89f80e5e835465984be75cf0b384b91b55b502a91b0df7",
       "label": "deploy aegis-fleet",
-      "ledger": 6251278,
+      "ledger": 6251659,
       "status": "SUCCESS",
-      "contract": "CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL",
+      "contract": "CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6",
       "fn": "createCustomContract",
-      "feeStroops": "735003",
+      "feeStroops": "742804",
       "minResourceFeeStroops": null,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/8c01f7e4b0ad7b2345dfac28d3a88c19f7279de4e722537b94f18c0aafcc58b5"
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/829146edece2b7c6ac89f80e5e835465984be75cf0b384b91b55b502a91b0df7"
     },
     {
-      "hash": "b62c22e7b099a258a6f77483553d473cf04b773ba51188b9d5cd4a9cb6174c3e",
+      "hash": "1adf3f62ba5f0ed3293d76dcfd40d6b5be06059afac383517bf7bf24342f9b17",
       "label": "register_executable aegis-vault-v1",
-      "ledger": 6251279,
+      "ledger": 6251660,
       "status": "SUCCESS",
-      "contract": "CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL",
+      "contract": "CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6",
       "fn": "register_executable",
-      "feeStroops": "50419",
-      "minResourceFeeStroops": "61030",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/b62c22e7b099a258a6f77483553d473cf04b773ba51188b9d5cd4a9cb6174c3e"
+      "feeStroops": "50816",
+      "minResourceFeeStroops": "61487",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/1adf3f62ba5f0ed3293d76dcfd40d6b5be06059afac383517bf7bf24342f9b17"
     },
     {
-      "hash": "aa4d3a4d97babde3ebf848ceb72bf67fa2f2c2764798e869cdcff947d1f110df",
+      "hash": "cf457a3ffcddaee3d278e3cdc1da5523722e8a4b491f6c0e7368c1a1a724fa50",
       "label": "deploy aegis-vault v1 from fleet ExternalRef",
-      "ledger": 6251280,
+      "ledger": 6251661,
       "status": "SUCCESS",
-      "contract": "CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL",
+      "contract": "CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6",
       "fn": "deploy_vault",
-      "feeStroops": "813552",
+      "feeStroops": "822147",
       "minResourceFeeStroops": null,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/aa4d3a4d97babde3ebf848ceb72bf67fa2f2c2764798e869cdcff947d1f110df"
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/cf457a3ffcddaee3d278e3cdc1da5523722e8a4b491f6c0e7368c1a1a724fa50"
     },
     {
-      "hash": "9b989b0fb624e83603796e2dccf22d2d1b328c2b8c399e07178a43778c3c01ca",
+      "hash": "4236b17b713cd1606d0a87b6bb112d1919bda06492c2d45becb190311b8d5a0f",
       "label": "deploy aegis-vault v2 from fleet ExternalRef",
-      "ledger": 6251281,
+      "ledger": 6251662,
       "status": "SUCCESS",
-      "contract": "CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL",
+      "contract": "CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6",
       "fn": "deploy_vault",
-      "feeStroops": "813553",
+      "feeStroops": "822147",
       "minResourceFeeStroops": null,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9b989b0fb624e83603796e2dccf22d2d1b328c2b8c399e07178a43778c3c01ca"
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/4236b17b713cd1606d0a87b6bb112d1919bda06492c2d45becb190311b8d5a0f"
     },
     {
-      "hash": "922996123af06739748c66ccb58db069e83f82b322cef1daf9ebd9c59043e210",
+      "hash": "b16bb73b1339f33d21bccdfc344218e98c75d5f89da356d4f66ebb1cd320f07c",
       "label": "fund vault v1 via native XLM SAC",
-      "ledger": 6251282,
+      "ledger": 6251663,
       "status": "SUCCESS",
       "contract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
       "fn": "transfer",
-      "feeStroops": "303980",
-      "minResourceFeeStroops": "353082",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/922996123af06739748c66ccb58db069e83f82b322cef1daf9ebd9c59043e210"
+      "feeStroops": "307154",
+      "minResourceFeeStroops": "356732",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/b16bb73b1339f33d21bccdfc344218e98c75d5f89da356d4f66ebb1cd320f07c"
     },
     {
-      "hash": "887833ddc599832663725930755ecff59b16605548989dab6b5f8ee847957b31",
+      "hash": "539f36f21458c6eddcab83cc39f96fe4843bd60ca5755958020182c9bc3776d6",
       "label": "approve invoice 1 on vault v1",
-      "ledger": 6251283,
+      "ledger": 6251664,
       "status": "SUCCESS",
-      "contract": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
+      "contract": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
       "fn": "approve_invoice",
-      "feeStroops": "178423",
-      "minResourceFeeStroops": "207897",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/887833ddc599832663725930755ecff59b16605548989dab6b5f8ee847957b31"
+      "feeStroops": "180156",
+      "minResourceFeeStroops": "209890",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/539f36f21458c6eddcab83cc39f96fe4843bd60ca5755958020182c9bc3776d6"
     },
     {
-      "hash": "5fb5cd797333a12f78eb9487bf7992116a51440d043654ec15d65a7c23bdb518",
+      "hash": "6c9d2416db6de8c341d5eb563acd48771ffa57f3f1764c68f3337b0b2d16775f",
       "label": "register session for worker A",
-      "ledger": 6251284,
+      "ledger": 6251665,
       "status": "SUCCESS",
-      "contract": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
+      "contract": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
       "fn": "register_session",
-      "feeStroops": "197797",
-      "minResourceFeeStroops": "230179",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/5fb5cd797333a12f78eb9487bf7992116a51440d043654ec15d65a7c23bdb518"
+      "feeStroops": "199742",
+      "minResourceFeeStroops": "232416",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/6c9d2416db6de8c341d5eb563acd48771ffa57f3f1764c68f3337b0b2d16775f"
     },
     {
-      "hash": "3653722642d0d83afa865da3630b619e404e9d25d6b499d2fadd51154faf50e6",
+      "hash": "1eed9795cf25645390453a562afc6dab4eec01ce518256b89611d15964f5929d",
       "label": "register session for worker B",
-      "ledger": 6251285,
+      "ledger": 6251666,
       "status": "SUCCESS",
-      "contract": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
+      "contract": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
       "fn": "register_session",
-      "feeStroops": "197797",
-      "minResourceFeeStroops": "230179",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/3653722642d0d83afa865da3630b619e404e9d25d6b499d2fadd51154faf50e6"
+      "feeStroops": "199742",
+      "minResourceFeeStroops": "232416",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/1eed9795cf25645390453a562afc6dab4eec01ce518256b89611d15964f5929d"
     },
     {
-      "hash": "7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6",
+      "hash": "12e6f6f039ff864b6b6d0c850cbe1e454b04bceda12be230e443745f62735846",
       "label": "worker A settles invoice 1",
-      "ledger": 6251286,
+      "ledger": 6251667,
       "status": "SUCCESS",
-      "contract": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
+      "contract": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
       "fn": "settle_invoice",
-      "feeStroops": "411014",
-      "minResourceFeeStroops": "474810",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6"
+      "feeStroops": "415205",
+      "minResourceFeeStroops": "479630",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/12e6f6f039ff864b6b6d0c850cbe1e454b04bceda12be230e443745f62735846"
     },
     {
-      "hash": "3d51a33193913e6d008b6f2bd8b486ce6239c70ad0aac1956dd79d13aa36c093",
+      "hash": "b504451b1b6f0802599423e368ae107573acd72596333a2fd024a3557a3a993d",
       "label": "deposit_muxed 5000000 stroops into vault v1 id 42",
-      "ledger": 6251287,
+      "ledger": 6251668,
       "status": "SUCCESS",
-      "contract": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
+      "contract": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
       "fn": "deposit_muxed",
-      "feeStroops": "58997",
-      "minResourceFeeStroops": "71248",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/3d51a33193913e6d008b6f2bd8b486ce6239c70ad0aac1956dd79d13aa36c093"
+      "feeStroops": "59513",
+      "minResourceFeeStroops": "71842",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/b504451b1b6f0802599423e368ae107573acd72596333a2fd024a3557a3a993d"
     },
     {
-      "hash": "ed65a99e503c7df0627ea431b08521243500a0d83b582928f2e4212206899b92",
+      "hash": "795b4a78256c406d0600dae5bd1d3ff04970f7e82ce53b25f9749f54ee4fbeeb",
       "label": "approve invoice 3 for worker B post-freeze proof",
-      "ledger": 6251288,
+      "ledger": 6251669,
       "status": "SUCCESS",
-      "contract": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
+      "contract": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
       "fn": "approve_invoice",
-      "feeStroops": "164785",
-      "minResourceFeeStroops": "192226",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/ed65a99e503c7df0627ea431b08521243500a0d83b582928f2e4212206899b92"
+      "feeStroops": "166373",
+      "minResourceFeeStroops": "194052",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/795b4a78256c406d0600dae5bd1d3ff04970f7e82ce53b25f9749f54ee4fbeeb"
     },
     {
-      "hash": "c61934d55f189a976afed8258b04cbd057c66aaee2bdd509b684cd02a5e432be",
+      "hash": "f4001752a593c937ee6a8b009e90bb72d673275a6e0721e7af5940542f00d52c",
       "label": "freeze worker B session",
-      "ledger": 6251289,
+      "ledger": 6251670,
       "status": "SUCCESS",
-      "contract": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
+      "contract": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
       "fn": "freeze_session",
-      "feeStroops": "16435",
-      "minResourceFeeStroops": "21644",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/c61934d55f189a976afed8258b04cbd057c66aaee2bdd509b684cd02a5e432be"
+      "feeStroops": "16436",
+      "minResourceFeeStroops": "21645",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/f4001752a593c937ee6a8b009e90bb72d673275a6e0721e7af5940542f00d52c"
     },
     {
-      "hash": "76ac24dadd8f97fc392e26136b051948bdf24043d290342161dc5e448d0d42dd",
+      "hash": "034aa3aca0b03cd15369438435516586efef6779a3057b3678623a65e5b585fb",
       "label": "extend fleet executable reference TTL",
-      "ledger": 6251290,
+      "ledger": 6251671,
       "status": "SUCCESS",
-      "contract": "CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL",
+      "contract": "CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6",
       "fn": "extend_executable_ref_ttl",
-      "feeStroops": "14964",
-      "minResourceFeeStroops": "20460",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/76ac24dadd8f97fc392e26136b051948bdf24043d290342161dc5e448d0d42dd"
+      "feeStroops": "14997",
+      "minResourceFeeStroops": "20498",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/034aa3aca0b03cd15369438435516586efef6779a3057b3678623a65e5b585fb"
     },
     {
-      "hash": "32d1deecddf84766f2a6135a0066ea25e928ecd7fcc5f20f746900c9af4eb23e",
+      "hash": "4e667f77221e7bb3b8064ec55769290d15886afc4ffe55641175d8ee1a88f312",
       "label": "detach vault v2 to pinned wasm",
-      "ledger": 6251291,
+      "ledger": 6251672,
       "status": "SUCCESS",
-      "contract": "CAO55C4JBOGTPPGA7Q52T2Q5XJCFMIQ4O6IDL5LFXEYR4CXSEZRMJBME",
+      "contract": "CDS54I47M25S73WHMONJLZTNPXR3JUWCRDWTOK2RPQQCDAMYCZ5TKC4W",
       "fn": "detach_to_pinned_wasm",
       "feeStroops": "17586",
       "minResourceFeeStroops": "22852",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/32d1deecddf84766f2a6135a0066ea25e928ecd7fcc5f20f746900c9af4eb23e"
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/4e667f77221e7bb3b8064ec55769290d15886afc4ffe55641175d8ee1a88f312"
     },
     {
-      "hash": "ad16771fe90b7f81aab60617d1965948b650391e1dc0d8909751a4b9eb388af1",
+      "hash": "855c9ae7b567c6aa744d90e1171b3882cb2bcfadb2edd4783d29cb32426afffe",
       "label": "deploy benchmark vault (Dsa44)",
-      "ledger": 6251292,
+      "ledger": 6251673,
       "status": "SUCCESS",
-      "contract": "CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL",
+      "contract": "CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6",
       "fn": "deploy_vault",
-      "feeStroops": "616625",
+      "feeStroops": "623103",
       "minResourceFeeStroops": null,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/ad16771fe90b7f81aab60617d1965948b650391e1dc0d8909751a4b9eb388af1"
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/855c9ae7b567c6aa744d90e1171b3882cb2bcfadb2edd4783d29cb32426afffe"
     },
     {
-      "hash": "28e41bf4b603ac044b137d7c50bdbbbdaaec68e9261c39d76fbcd26a11bf8d4d",
+      "hash": "72fc490f866e0687e82ce615957e9d25a38c2fee8906a2d80f1d10f1dcaf0522",
       "label": "deploy benchmark vault (Dsa87)",
-      "ledger": 6251293,
+      "ledger": 6251674,
       "status": "SUCCESS",
-      "contract": "CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL",
+      "contract": "CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6",
       "fn": "deploy_vault",
-      "feeStroops": "1010481",
+      "feeStroops": "1021190",
       "minResourceFeeStroops": null,
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/28e41bf4b603ac044b137d7c50bdbbbdaaec68e9261c39d76fbcd26a11bf8d4d"
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/72fc490f866e0687e82ce615957e9d25a38c2fee8906a2d80f1d10f1dcaf0522"
     },
     {
-      "hash": "9a1934e81d86839fda2033b380e50fa75c33de14ee6dbc80b8bdac7bb04f9351",
+      "hash": "97411dcae9bc3a691a2126077fe26c21df538adf4a263dd91dd5a3085a0697d7",
       "label": "approve invoice 2 for Ed25519 benchmark simulation",
-      "ledger": 6251294,
+      "ledger": 6251675,
       "status": "SUCCESS",
-      "contract": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
+      "contract": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
       "fn": "approve_invoice",
-      "feeStroops": "164785",
-      "minResourceFeeStroops": "192226",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9a1934e81d86839fda2033b380e50fa75c33de14ee6dbc80b8bdac7bb04f9351"
+      "feeStroops": "166373",
+      "minResourceFeeStroops": "194052",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/97411dcae9bc3a691a2126077fe26c21df538adf4a263dd91dd5a3085a0697d7"
     }
   ],
-  "feeSemantics": "feeStroops in transactions records resultXdr.feeCharged (charged inclusion fee + resource fee); minResourceFeeStroops records simulateTransaction.minResourceFee (resource fee only, excluding inclusion fee).",
+  "feeSemantics": "feeStroops in transactions records resultXdr.feeCharged (base inclusion fee plus actual non-refunded resource fee charged at ledger close); minResourceFeeStroops records simulateTransaction.minResourceFee (pre-refund resource fee upper bound, excluding inclusion fee), so feeCharged can be lower than minResourceFee when unused simulated write/rent budget is refunded.",
   "invariantsVerified": {
     "protocolVersion30": true,
     "wasmHashesMatchLocalSha256": true,
@@ -286,20 +286,20 @@
     "wasmUploads": {
       "aegis-vault": {
         "path": "target/wasm32v1-none/release/aegis_vault.wasm",
-        "wasmHash": "368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d",
-        "localSha256": "368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d",
-        "chainReturnedHash": "368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d",
-        "txHash": "99ff51c5ef8dce1e817a07842c7f0ca17769bbd2928cf12a82e983d8fc2b2d55",
-        "ledger": 6251274,
-        "feeStroops": "96154"
+        "wasmHash": "1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a",
+        "localSha256": "1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a",
+        "chainReturnedHash": "1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a",
+        "txHash": "f5c8b81f102028b16b2206ec2f7ece35b223616f2070d4252a80cb35ea4eb507",
+        "ledger": 6251655,
+        "feeStroops": "67914444"
       },
       "aegis-merchant": {
         "path": "target/wasm32v1-none/release/aegis_merchant.wasm",
         "wasmHash": "7a6eb156ce673f39ebaf436521bc3c7f2d6b83fb06ed17da3e162104e0633ddc",
         "localSha256": "7a6eb156ce673f39ebaf436521bc3c7f2d6b83fb06ed17da3e162104e0633ddc",
         "chainReturnedHash": "7a6eb156ce673f39ebaf436521bc3c7f2d6b83fb06ed17da3e162104e0633ddc",
-        "txHash": "64a2bcc2d093699ee7260ce8dadd76b20ab09208a9ce5b12e7174d7d48060c09",
-        "ledger": 6251275,
+        "txHash": "e97415f8388999299ee076e2af22f6a38f68258f5d3485cf119b255d7a9e0c4f",
+        "ledger": 6251656,
         "feeStroops": "18432"
       },
       "aegis-fleet": {
@@ -307,53 +307,53 @@
         "wasmHash": "5c0800ed8580cdb55f2b1138650d84d6e149d2484aebdd869ab7fc562d551f29",
         "localSha256": "5c0800ed8580cdb55f2b1138650d84d6e149d2484aebdd869ab7fc562d551f29",
         "chainReturnedHash": "5c0800ed8580cdb55f2b1138650d84d6e149d2484aebdd869ab7fc562d551f29",
-        "txHash": "ba148e657ab3a57b9468be9e91147c61b8c095034de00b5a186efc47abadb962",
-        "ledger": 6251276,
+        "txHash": "0d32b2aee3b22a8c905c761a70b8d7568051dd19a681d1a3d57ccc96fbaa0f43",
+        "ledger": 6251657,
         "feeStroops": "33322"
       }
     },
     "benchmarkVaults": {
       "ml-dsa-44": {
-        "contractId": "CAKV2YYD65VAZKJ6OQDAVDVRWOK2CS3YSN77CFHEOJLCBGS23TVL4ORW",
-        "wasmHash": "368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d",
+        "contractId": "CDLFQAAN3BRJKXUAUQIKERFNUQT7SWTIKPSC5YIQYOBOCY6RVYWGA7KT",
+        "wasmHash": "1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a",
         "rootLevel": "Dsa44"
       },
       "ml-dsa-65": {
-        "contractId": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
-        "wasmHash": "368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d",
+        "contractId": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
+        "wasmHash": "1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a",
         "rootLevel": "Dsa65"
       },
       "ml-dsa-87": {
-        "contractId": "CAEFSGF5EF5FUKXUIJJID66JKG3UAPFUKZKDR6LZFZG3HP3SKZPMPDY7",
-        "wasmHash": "368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d",
+        "contractId": "CB3GOEPFRMOSVBS25QM23SLPZ33J6VBPJFDIK2GY3VX2BAYBEHXATJYZ",
+        "wasmHash": "1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a",
         "rootLevel": "Dsa87"
       }
     },
     "workers": {
-      "workerA": "GC44YC7WAZO72KFZBV5HHSMAQFFKH7I3OUSHCRYA2VD57EFK7KIUXRR6",
-      "workerB": "GAKS2VNIPCHAG6ERO36YIWP5XQQF5GDDBTEJ6UWOCJUYUBJYGXN6P7D2"
+      "workerA": "GDQBQW3H64UE5FKCDC6GVWIYNS2M7YAH4ZOU4JM2JF3EEZ5RUVJRCGTW",
+      "workerB": "GCXNO7QRWMBY4IB4RQZGR7S3U4R44HNZSMHFHLYQQ2BHPEY642HRKHY7"
     },
     "verticalSlice": {
-      "vault": "CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B",
-      "merchant": "CC3PT75EHTTQCM2VOAJ7XFQM2EXBYW7MXQG3GGSQ6FLTCHYZCBATF27F",
+      "vault": "CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU",
+      "merchant": "CDUZ43FLNKYXXJYJLNCSKZA2BZVIRK5FD44YH77QEKJS2BYEXGL3XR64",
       "invoiceId": "1",
       "amountStroops": "10000000",
-      "muxedDestination": "WC3PT75EHTTQCM2VOAJ7XFQM2EXBYW7MXQG3GGSQ6FLTCHYZCBATEAAAAAAAAAAAAHC64",
-      "workerATxHash": "7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6",
-      "workerALedger": 6251286,
-      "workerAFeeStroops": "411014",
+      "muxedDestination": "WDUZ43FLNKYXXJYJLNCSKZA2BZVIRK5FD44YH77QEKJS2BYEXGL3WAAAAAAAAAAAAGG42",
+      "workerATxHash": "12e6f6f039ff864b6b6d0c850cbe1e454b04bceda12be230e443745f62735846",
+      "workerALedger": 6251667,
+      "workerAFeeStroops": "415205",
       "settlement": {
-        "merchant": "CC3PT75EHTTQCM2VOAJ7XFQM2EXBYW7MXQG3GGSQ6FLTCHYZCBATF27F",
+        "merchant": "CDUZ43FLNKYXXJYJLNCSKZA2BZVIRK5FD44YH77QEKJS2BYEXGL3XR64",
         "invoiceId": "1",
         "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
         "amount": "10000000",
-        "paidAt": "1797280083",
+        "paidAt": "1797281988",
         "spentAfter": "10000000",
         "budget": "50000000",
-        "destination": "WC3PT75EHTTQCM2VOAJ7XFQM2EXBYW7MXQG3GGSQ6FLTCHYZCBATEAAAAAAAAAAAAHC64"
+        "destination": "WDUZ43FLNKYXXJYJLNCSKZA2BZVIRK5FD44YH77QEKJS2BYEXGL3WAAAAAAAAAAAAGG42"
       },
       "workerBSimulation": {
-        "worker": "GAKS2VNIPCHAG6ERO36YIWP5XQQF5GDDBTEJ6UWOCJUYUBJYGXN6P7D2",
+        "worker": "GCXNO7QRWMBY4IB4RQZGR7S3U4R44HNZSMHFHLYQQ2BHPEY642HRKHY7",
         "invoiceId": "1",
         "amountStroops": "10000000",
         "error": "HostError: Error(Contract, #22)",
@@ -366,32 +366,32 @@
         "spent": "10000000",
         "highValueThreshold": "20000000",
         "rootLevel": 1,
-        "ledgerSequence": 6251286,
-        "ledgerTimestamp": "1797280083"
+        "ledgerSequence": 6251667,
+        "ledgerTimestamp": "1797281988"
       },
       "merchantBalanceAfterDuplicate": "10000000",
       "merchantReceipt": {
         "invoiceId": "1",
         "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
         "amount": "10000000",
-        "firstSeenAt": "1797280083"
+        "firstSeenAt": "1797281988"
       }
     },
     "muxedDeposit": {
-      "txHash": "3d51a33193913e6d008b6f2bd8b486ce6239c70ad0aac1956dd79d13aa36c093",
-      "ledger": 6251287,
+      "txHash": "b504451b1b6f0802599423e368ae107573acd72596333a2fd024a3557a3a993d",
+      "ledger": 6251668,
       "id": "42",
       "amountStroops": "5000000",
       "muxedBalanceId42": "5000000",
       "muxedBalanceId0": "0"
     },
     "sessionFreeze": {
-      "txHash": "c61934d55f189a976afed8258b04cbd057c66aaee2bdd509b684cd02a5e432be",
-      "ledger": 6251289,
-      "delegate": "GAKS2VNIPCHAG6ERO36YIWP5XQQF5GDDBTEJ6UWOCJUYUBJYGXN6P7D2",
+      "txHash": "f4001752a593c937ee6a8b009e90bb72d673275a6e0721e7af5940542f00d52c",
+      "ledger": 6251670,
+      "delegate": "GCXNO7QRWMBY4IB4RQZGR7S3U4R44HNZSMHFHLYQQ2BHPEY642HRKHY7",
       "frozen": true,
       "isActive": false,
-      "sessionEntryLastModifiedLedgerSeq": 6251289,
+      "sessionEntryLastModifiedLedgerSeq": 6251670,
       "postFreezeInvoiceId": "3",
       "postFreezeSimulationError": "HostError: Error(Contract, #15)",
       "matchedPostFreezeContractError": "HostError: Error(Contract, #15)",
@@ -399,14 +399,14 @@
     },
     "fleet": {
       "tag": "aegis-vault-v1",
-      "executableRefHash": "368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d",
-      "liveUntilLedgerBefore": 6372238,
-      "liveUntilLedgerAfter": 6382239,
+      "executableRefHash": "1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a",
+      "liveUntilLedgerBefore": 6372619,
+      "liveUntilLedgerAfter": 6382620,
       "liveUntilLedgerDelta": 10001,
       "extendTtl": {
-        "txHash": "76ac24dadd8f97fc392e26136b051948bdf24043d290342161dc5e448d0d42dd",
-        "ledger": 6251290,
-        "latestLedgerBefore": 6251289,
+        "txHash": "034aa3aca0b03cd15369438435516586efef6779a3057b3678623a65e5b585fb",
+        "ledger": 6251671,
+        "latestLedgerBefore": 6251670,
         "remainingTtlBefore": 120949,
         "threshold": 120959,
         "extendTo": 130949,
@@ -417,16 +417,16 @@
         "variant": "Attached",
         "tag": "aegis-vault-v1"
       },
-      "detachTxHash": "32d1deecddf84766f2a6135a0066ea25e928ecd7fcc5f20f746900c9af4eb23e",
-      "detachLedger": 6251291,
+      "detachTxHash": "4e667f77221e7bb3b8064ec55769290d15886afc4ffe55641175d8ee1a88f312",
+      "detachLedger": 6251672,
       "vault2ExecutableModeAfter": {
         "variant": "Pinned",
-        "wasmHash": "368b4aa6db7234fe7c9f4c7481ed8ea46b984d89ff97993f1b12f559092c9b1d"
+        "wasmHash": "1fc2e99b353f619d1b4da92025fafdf71f2edaacd78af853c04224c2ce7a2c6a"
       }
     },
     "benchmarkSetup": {
-      "invoice2ApprovalTxHash": "9a1934e81d86839fda2033b380e50fa75c33de14ee6dbc80b8bdac7bb04f9351",
-      "invoice2ApprovalLedger": 6251294
+      "invoice2ApprovalTxHash": "97411dcae9bc3a691a2126077fe26c21df538adf4a263dd91dd5a3085a0697d7",
+      "invoice2ApprovalLedger": 6251675
     }
   }
 }

@@ -204,10 +204,10 @@ export function remainingAfter(
 }
 
 /**
- * The rolling window a session will have after a settlement. A window is not a
- * calendar-day reset: it starts at the first settlement after the previous one
- * expired. A cap per transfer is not a transaction-wide cap, and an epoch
- * counter is not a rolling 24 hour window.
+ * The fixed 24-hour window a session will have after a settlement. A window is
+ * not a calendar-day reset or sliding ring buffer: it starts at the first
+ * settlement after the previous 86,400-second window expired, so up to 2x
+ * epoch_limit may occur across a window boundary.
  */
 export function windowAfter(
   session: Session,
