@@ -18,6 +18,7 @@
 import { readFileSync } from "node:fs";
 import { Keypair, scValToNative } from "@stellar/stellar-sdk";
 import {
+  decodeMuxedContract,
   decodeReceipt,
   decodeSettlement,
   decodeVaultState,
@@ -30,6 +31,8 @@ import {
   signAccountAuthorization,
   SorobanClient,
   settleCall,
+  VaultError,
+  type PolicyDecision,
   type SettlementReceipt,
   type VaultStateFile,
 } from "@aegispq/sdk";
@@ -222,6 +225,52 @@ async function getBudget(
   };
 }
 
+function resolvePolicyMerchant(
+  destination: string,
+  invoiceId: bigint,
+  requireMuxed: boolean,
+): { ok: true; policyMerchant: string } | { ok: false; decision: PolicyDecision } {
+  if (destination.startsWith("W")) {
+    try {
+      const decoded = decodeMuxedContract(destination);
+      if (decoded.id !== invoiceId) {
+        return {
+          ok: false,
+          decision: {
+            allowed: false,
+            code: "MuxedIdMismatch",
+            numeric: VaultError.MuxedIdMismatch,
+            reason: `muxed destination encodes invoice ${decoded.id}, request used ${invoiceId}`,
+          },
+        };
+      }
+      return { ok: true, policyMerchant: decoded.contract };
+    } catch {
+      return {
+        ok: false,
+        decision: {
+          allowed: false,
+          code: "NotAMuxedContractStrkey",
+          numeric: VaultError.NotAMuxedContractStrkey,
+          reason: "invalid muxed contract destination (W...)",
+        },
+      };
+    }
+  }
+  if (requireMuxed) {
+    return {
+      ok: false,
+      decision: {
+        allowed: false,
+        code: "NotAMuxedContractStrkey",
+        numeric: VaultError.NotAMuxedContractStrkey,
+        reason: "submit_payment requires a muxed contract destination (W...) matching invoiceId",
+      },
+    };
+  }
+  return { ok: true, policyMerchant: destination };
+}
+
 function dryRunPolicy(
   args: Record<string, unknown>,
   ctx: ToolContext,
@@ -232,9 +281,13 @@ function dryRunPolicy(
   const invoiceId = requireBigInt(args, "invoiceId");
   const amount = requireBigInt(args, "amount");
   const token = typeof args.token === "string" ? args.token : state.token;
+  const resolved = resolvePolicyMerchant(merchant, invoiceId, false);
+  if (!resolved.ok) {
+    return { text: JSON.stringify(resolved.decision), isError: true };
+  }
   const decision = evaluateSettlement(
-    { worker, merchant, invoiceId, token, amount },
-    settlementContext({ state, merchant, invoiceId, worker }),
+    { worker, merchant: resolved.policyMerchant, invoiceId, token, amount },
+    settlementContext({ state, merchant: resolved.policyMerchant, invoiceId, worker }),
   );
   return { text: JSON.stringify(decision), isError: !decision.allowed };
 }
@@ -265,6 +318,14 @@ async function submitPayment(
     };
   }
 
+  const resolved = resolvePolicyMerchant(merchant, invoiceId, true);
+  if (!resolved.ok) {
+    return {
+      text: JSON.stringify({ submitted: false, ...resolved.decision }),
+      isError: true,
+    };
+  }
+
   const workerFile = JSON.parse(
     readFileSync(`${ctx.keystore}/worker.json`, "utf8"),
   ) as { secretKey: string };
@@ -273,8 +334,19 @@ async function submitPayment(
   if (ctx.state) {
     const state = stateFor(ctx);
     const decision = evaluateSettlement(
-      { worker: worker.publicKey(), merchant, invoiceId, token: state.token, amount },
-      settlementContext({ state, merchant, invoiceId, worker: worker.publicKey() }),
+      {
+        worker: worker.publicKey(),
+        merchant: resolved.policyMerchant,
+        invoiceId,
+        token: state.token,
+        amount,
+      },
+      settlementContext({
+        state,
+        merchant: resolved.policyMerchant,
+        invoiceId,
+        worker: worker.publicKey(),
+      }),
     );
     if (!decision.allowed) {
       return {

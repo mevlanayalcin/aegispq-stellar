@@ -3,6 +3,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { encodeMuxedContract } from "@aegispq/sdk";
 import { handleRequest, parseLine } from "../src/server.js";
 import type { ToolContext } from "../src/tools.js";
 
@@ -78,6 +80,23 @@ function statePath(): string {
 
 function context(): ToolContext {
   return { network: "testnet", state: statePath() };
+}
+
+function contextWithWorkerKeystore(): ToolContext {
+  const dir = mkdtempSync(join(tmpdir(), "aegispq-mcp-ks-"));
+  // Seed corresponding to WORKER ("GAAAAA...WHF" = all-zero 32-byte Ed25519 seed -> public key matches? Use Keypair.fromRawEd25519Seed!).
+  // Use raw 32-byte seed 0x01.. and write matching public key into state.json.
+  const seed = Buffer.alloc(32, 7);
+  writeFileSync(
+    join(dir, "worker.json"),
+    JSON.stringify({ publicKey: WORKER, secretKey: seed.toString("hex") }),
+  );
+  return {
+    network: "testnet",
+    rpcUrl: "http://127.0.0.1:1",
+    keystore: dir,
+    state: statePath(),
+  };
 }
 
 describe("MCP protocol", () => {
@@ -216,11 +235,101 @@ describe("MCP tools", () => {
           },
         },
       },
-      context(),
+      { network: "testnet", state: statePath() },
     );
     const result = response?.result as { content: Array<{ text: string }>; isError: boolean };
     expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toMatch(/keystore/);
+  });
+
+  it("rejects non-muxed C... destination and mismatched W... id in submit_payment", async () => {
+    const ctx = contextWithWorkerKeystore();
+    const nonMuxed = await handleRequest(
+      {
+        jsonrpc: "2.0",
+        id: 71,
+        method: "tools/call",
+        params: {
+          name: "submit_payment",
+          arguments: { vault: CONTRACT, merchant: MERCHANT, invoiceId: "2", amount: "20000000" },
+        },
+      },
+      ctx,
+    );
+    const nonMuxedRes = nonMuxed?.result as { content: Array<{ text: string }>; isError: boolean };
+    expect(nonMuxedRes.isError).toBe(true);
+    expect(JSON.parse(nonMuxedRes.content[0]!.text)).toMatchObject({
+      submitted: false,
+      code: "NotAMuxedContractStrkey",
+      numeric: 39,
+    });
+
+    const validMerchant = StrKey.encodeContract(Buffer.alloc(32, 2));
+    const wrongId = await handleRequest(
+      {
+        jsonrpc: "2.0",
+        id: 72,
+        method: "tools/call",
+        params: {
+          name: "submit_payment",
+          arguments: {
+            vault: CONTRACT,
+            merchant: encodeMuxedContract(validMerchant, 99n),
+            invoiceId: "2",
+            amount: "20000000",
+          },
+        },
+      },
+      ctx,
+    );
+    const wrongIdRes = wrongId?.result as { content: Array<{ text: string }>; isError: boolean };
+    expect(wrongIdRes.isError).toBe(true);
+    expect(JSON.parse(wrongIdRes.content[0]!.text)).toMatchObject({
+      submitted: false,
+      code: "MuxedIdMismatch",
+      numeric: 28,
+    });
+  });
+
+  it("evaluates policy against decoded base C... when submit_payment receives valid W...", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "aegispq-mcp-ks2-"));
+    const kp = Keypair.random();
+    const validMerchant = StrKey.encodeContract(Buffer.alloc(32, 2));
+    writeFileSync(
+      join(dir, "worker.json"),
+      JSON.stringify({ publicKey: kp.publicKey(), secretKey: kp.rawSecretKey().toString("hex") }),
+    );
+    const state = JSON.parse(
+      (await import("node:fs")).readFileSync(statePath(), "utf8"),
+    ) as Record<string, unknown>;
+    (state.invoices as Array<Record<string, unknown>>)[1]!.merchant = validMerchant;
+    (state.invoices as Array<Record<string, unknown>>)[1]!.agents = [kp.publicKey()];
+    (state.sessions as Array<Record<string, unknown>>)[0]!.delegate = kp.publicKey();
+    (state.sessions as Array<Record<string, unknown>>)[0]!.allowedDestinations = [validMerchant];
+    const customState = join(dir, "state.json");
+    writeFileSync(customState, JSON.stringify(state));
+
+    const response = await handleRequest(
+      {
+        jsonrpc: "2.0",
+        id: 73,
+        method: "tools/call",
+        params: {
+          name: "submit_payment",
+          arguments: {
+            vault: CONTRACT,
+            merchant: encodeMuxedContract(validMerchant, 2n),
+            invoiceId: "2",
+            amount: "20000000",
+          },
+        },
+      },
+      { network: "testnet", rpcUrl: "http://127.0.0.1:1", keystore: dir, state: customState },
+    );
+    const res = response?.result as { content: Array<{ text: string }>; isError: boolean };
+    // Reaches RPC transport (unreachable 127.0.0.1:1) rather than failing policy with InvoiceNotFound.
+    expect(res.isError).toBe(true);
+    expect(res.content[0]!.text).not.toMatch(/InvoiceNotFound|DestinationNotAllowed|MuxedIdMismatch/);
   });
 
   it("recovers a receipt by invoice id", async () => {

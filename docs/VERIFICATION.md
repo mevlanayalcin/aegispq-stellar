@@ -61,7 +61,7 @@ parses `docs/THREAT_MODEL.md` and fails if a named Rust test function is absent.
 ```
 npm test -w @aegispq/sdk    # 5 files, 45 tests
 npm test -w @aegispq/cli    # 1 file, 10 tests
-npm test -w @aegispq/mcp    # 1 file, 11 tests
+npm test -w @aegispq/mcp    # 1 file, 13 tests
 npm test -w @aegispq/web    # 1 file, 5 tests
 ```
 
