@@ -4,10 +4,15 @@
 
 AegisPQ is an open-source, MIT-licensed Stellar project by
 [@mevlanayalcin](https://github.com/mevlanayalcin). It is a post-quantum invoice
-vault: an ML-DSA root owner approves a merchant invoice, delegated AI agents
-settle it through CAP-71 sessions, and the vault permits **at most one
-settlement of one approved merchant invoice**. Two workers may race; exactly one
-debit survives, and the merchant keeps the independent receipt.
+vault: an ML-DSA root owner approves a merchant invoice and configures bounded
+worker sessions (`per_tx_cap`, 24h `epoch_limit`, allowlists, `expiry_ledger`,
+and immediate `freeze_session` / `revoke_session`). On live Testnet, worker
+accounts settle via `settle_invoice` using worker `sorobanCredentialsAddress`
+signatures checked against those vault-stored session policies; CAP-71
+`SorobanCredentials::AddressWithDelegates` delegation in `__check_auth` is also
+implemented and unit-tested for direct delegated token transfers. Two workers
+may race; exactly one debit survives, and the merchant keeps the independent
+receipt.
 
 Everything here runs on **Stellar Testnet / Protocol 30**. Amounts are Testnet
 XLM in stroops and have no market value. The offline demo and CI workflows hold
@@ -103,8 +108,8 @@ Executed against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, l
 | **Worker B duplicate `settle_invoice #1`** | Rejected (`Error(Contract, #22)`) | RPC sim (pre-freeze) | `spent == 10000000`, `merchant.balance == 10000000` |
 | CAP-84 `deposit_muxed` to `W...` (`id=42`, 5M stroops) | `SUCCESS` | 6251287 | [`3d51a331...c093`](https://stellar.expert/explorer/testnet/tx/3d51a33193913e6d008b6f2bd8b486ce6239c70ad0aac1956dd79d13aa36c093) |
 | Root `approve_invoice #3` (unpaid freeze test target) | `SUCCESS` | 6251288 | [`ed65a99e...9b92`](https://stellar.expert/explorer/testnet/tx/ed65a99e503c7df0627ea431b08521243500a0d83b582928f2e4212206899b92) |
-| Immediate `freeze_session(Worker B, true)` | `SUCCESS` (`lastModifiedLedgerSeq == 6251289`) | 6251289 | [`c61934d5...32be`](https://stellar.expert/explorer/testnet/tx/c61934d55f189a976afed8258b04cbd057c66aaee2bdd509b684cd02a5e432be) |
-| Post-freeze Worker B settle attempt on unpaid invoice #3 | Rejected (`Error(Contract, #15)` `SessionFrozen`) | RPC sim (post-freeze) | Confirmed immediately after ledger 6251289 |
+| Immediate timelock-free `freeze_session(Worker B, true)` | `SUCCESS` (`lastModifiedLedgerSeq == 6251289`, no timelock) | 6251289 | [`c61934d5...32be`](https://stellar.expert/explorer/testnet/tx/c61934d55f189a976afed8258b04cbd057c66aaee2bdd509b684cd02a5e432be) |
+| Post-freeze Worker B settle attempt on unpaid invoice #3 | Rejected (`Error(Contract, #15)` `SessionFrozen`) | RPC sim (after ledger 6251289) | Same-ledger rejection tested in `test_frozen_session_rejected_same_ledger` |
 | CAP-85 `extend_executable_ref_ttl` (`+10,001` ledgers) | `SUCCESS` | 6251290 | [`76ac24da...42dd`](https://stellar.expert/explorer/testnet/tx/76ac24dadd8f97fc392e26136b051948bdf24043d290342161dc5e448d0d42dd) |
 | CAP-85 `detach_to_pinned_wasm` (vault v2 opt-out) | `SUCCESS` (`Attached` -> `Pinned`) | 6251291 | [`32d1deec...b23e`](https://stellar.expert/explorer/testnet/tx/32d1deecddf84766f2a6135a0066ea25e928ecd7fcc5f20f746900c9af4eb23e) |
 
@@ -120,7 +125,7 @@ Measured against deployed Testnet vaults (`evidence/testnet/benchmark.json`):
 | `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,434,634 | 2,672 | 21,427 stroops | 0.980 ms / 0.734 ms |
 | `ML-DSA-87 + Ed25519` (root `set_budget`) | 2,592 | 4,627 | 7,162,893 | 3,312 | 25,372 stroops | 2.060 ms / 0.494 ms |
 
-Notes: `benchmark.json` reports Soroban `simulateTransaction.minResourceFee` (resource fee excluding inclusion fee), whereas `proof.json` transactions report `resultXdr.feeCharged` (inclusion fee + resource fee). `deposit_muxed` touches the SAC persistent contract balance entry (higher rent/write cost) while `set_budget` writes only vault instance storage, so CPU instructions give the cleanest measure of ML-DSA host verifier cost.
+Notes: `benchmark.json` reports Soroban `simulateTransaction.minResourceFee` (resource fee excluding inclusion fee), whereas `proof.json` transactions report `resultXdr.feeCharged` (inclusion fee + resource fee). `deposit_muxed` touches the SAC persistent balance entry (higher persistent-entry rent cost, even though its `writeBytes` is smaller at 524 B vs 2,032–3,312 B for `set_budget`), so host CPU instructions provide the clearest measure of ML-DSA verifier cost.
 
 ## The vertical slice
 

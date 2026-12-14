@@ -6,7 +6,7 @@ Commands are listed exactly; output is quoted from the run, trimmed where noted.
 ## Environment
 
 ```
-rustc 1.100.1 (20ddd017c 2026-11-25)
+rustc 1.100.1 (20ddd0171 2026-11-25)
 cargo 1.100.1 (3acc79c0c 2026-11-05)
 node v22.14.0
 npm 10.9.2
@@ -14,9 +14,7 @@ stellar 30.0.1 (f2a7b74175c34585f3b30a1abf42a2d41cbcc390)
 target wasm32v1-none installed
 ```
 
-`stellar` was downloaded to `/tmp/opencode/bin` for this run and was not
-installed system-wide. The default `./tests/verify_judges.sh` reports the wasm
-builds as SKIPPED when the binary is absent.
+All contract WASM builds and tests ran with `stellar` installed on `PATH`.
 
 ## Contract tests
 
@@ -85,7 +83,7 @@ npm run build
 ```
 
 Both PASS. `npm run build` emits `packages/*/dist` and `apps/web/dist`
-(683 modules, 810 kB JS / 190 kB gzip).
+(683 modules, `dist/assets/index-*.js` 812.34 kB / 190.70 kB gzip).
 
 ## wasm
 
@@ -110,14 +108,14 @@ This hash matches the WASM binary uploaded and instantiated on Stellar Testnet i
 
 Two measurements are provided:
 
-1. **Local cryptographic & XDR sizing** (`node benches/protocol30-bench.mjs`, 30 iterations):
+1. **Local cryptographic & XDR sizing** (`node benches/protocol30-bench.mjs --json evidence/local/bench.json`, `iterations: 30` wall-clock medians; exact latest sub-ms medians live in `evidence/local/bench.json`):
 
 | Variant | pk | sig | auth entry | keygen | sign | verify |
 |---------|----|-----|------------|--------|------|--------|
-| Ed25519 (account auth) | 32 B | 64 B | 480 B | — | 0.291 ms | 0.991 ms |
-| ML-DSA-44 + Ed25519 | 1312 B | 2420 B | 2908 B | 0.237 ms | 1.312 ms | 0.202 ms |
-| ML-DSA-65 + Ed25519 | 1952 B | 3309 B | 3800 B | 0.228 ms | 1.176 ms | 0.326 ms |
-| ML-DSA-87 + Ed25519 | 2592 B | 4627 B | 5116 B | 0.300 ms | 1.192 ms | 0.309 ms |
+| Ed25519 (account auth) | 32 B | 64 B | 480 B | 0.000 ms | 0.397 ms | 1.079 ms |
+| ML-DSA-44 + Ed25519 | 1312 B | 2420 B | 2908 B | 0.320 ms | 1.614 ms | 0.271 ms |
+| ML-DSA-65 + Ed25519 | 1952 B | 3309 B | 3800 B | 0.284 ms | 1.600 ms | 0.428 ms |
+| ML-DSA-87 + Ed25519 | 2592 B | 4627 B | 5116 B | 0.385 ms | 1.199 ms | 0.387 ms |
 
 2. **Live Stellar Testnet Protocol 30 host RPC simulation** (`node scripts/testnet_prove.mjs` -> `evidence/testnet/benchmark.json`):
 

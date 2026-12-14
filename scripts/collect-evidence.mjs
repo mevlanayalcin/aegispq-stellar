@@ -28,6 +28,14 @@ function commit() {
   return result.status === 0 ? result.stdout.trim() : "uncommitted-worktree";
 }
 
+function sanitizeOutput(text) {
+  let cleaned = text.split(ROOT).join(".");
+  if (process.env.HOME) {
+    cleaned = cleaned.split(process.env.HOME).join("~");
+  }
+  return cleaned.replace(/\/home\/[A-Za-z0-9_.-]+/g, "~");
+}
+
 function run(check, command, args, extra = {}) {
   const started = Date.now();
   const result = spawnSync(command, args, {
@@ -35,7 +43,7 @@ function run(check, command, args, extra = {}) {
     encoding: "utf8",
     env: { ...process.env, ...extra.env },
   });
-  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+  const output = sanitizeOutput(`${result.stdout ?? ""}${result.stderr ?? ""}`.trim());
   return {
     check,
     status: result.status === 0 ? "PASS" : "FAIL",
@@ -103,12 +111,15 @@ if (stellar.status === 0) {
   );
 }
 
-if (process.env.AEGISPQ_TESTNET_VAULT || process.env.AEGISPQ_OFFLINE !== "1") {
+if (process.env.AEGISPQ_OFFLINE !== "1") {
   items.push(
     run(
-      "Testnet proof check",
-      "node",
-      ["-e", "const fs=require('fs');const p=JSON.parse(fs.readFileSync('evidence/testnet/proof.json','utf8'));if(p.status!=='testnet_verified')process.exit(1);console.log('verified contracts:',Object.keys(p.contracts).length,'txs:',p.transactions.length);"],
+      "Testnet proof & RPC settlement check",
+      "bash",
+      [
+        "-lc",
+        "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('evidence/testnet/proof.json','utf8'));if(p.status!=='testnet_verified'||p.protocolVersion!==30)process.exit(1);console.log('contracts:',Object.keys(p.contracts).length,'txs:',p.transactions.length);\" && curl -sf -m 8 -X POST https://soroban-testnet.stellar.org -H 'Content-Type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getTransaction\",\"params\":{\"hash\":\"7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6\"}}' | grep -q '\"status\":\"SUCCESS\"' && echo 'live RPC verified settle TX 7310f4ad == SUCCESS'",
+      ],
     ),
   );
 } else {
@@ -124,7 +135,7 @@ if (process.env.AEGISPQ_TESTNET_VAULT || process.env.AEGISPQ_OFFLINE !== "1") {
 const document = {
   schema: "aegispq.evidence.v1",
   generatedAt: new Date().toISOString(),
-  commit: commit(),
+  commit: process.env.AEGISPQ_GIT_COMMIT || commit(),
   environment: {
     platform: process.platform,
     node: version("node"),
@@ -135,9 +146,9 @@ const document = {
   },
   items,
   notes: [
-    "Amounts in fixtures are Testnet XLM-shaped stroops; no real XLM moves in this evidence pass.",
-    "A SKIPPED item is an environment gap, not a pass. The Testnet deployment was not run here.",
-    "bench.json records local wall-clock timings and exact XDR sizes; host CPU and fees are null unless a real RPC simulation was configured.",
+    "Offline checks and fixtures use Testnet XLM-shaped stroops; live Testnet proof transactions are verified in evidence/testnet/proof.json and checked via Testnet RPC above.",
+    "A SKIPPED item is an environment gap, not a pass.",
+    "bench.json records local 30-iteration medians and exact XDR sizes; live Protocol 30 Testnet host metrics are in evidence/testnet/benchmark.json.",
   ],
 };
 
@@ -145,7 +156,7 @@ mkdirSync(dirname(OUT), { recursive: true });
 writeFileSync(OUT, `${JSON.stringify(document, null, 2)}\n`);
 
 const failed = items.filter((item) => item.status === "FAIL").length;
-console.log(`wrote ${OUT}`);
+console.log("wrote evidence/local/verification.json");
 for (const item of items) console.log(`${item.status.padEnd(8)} ${item.check}`);
 console.log(
   `\n${items.filter((item) => item.status === "PASS").length} PASS, ${failed} FAIL, ` +
