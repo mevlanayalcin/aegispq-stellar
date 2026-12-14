@@ -123,28 +123,29 @@ Two measurements are provided:
 
 | Scheme / Operation | pk (B) | sig (B) | Host CPU insns | Read (B) | Write (B) | `minResourceFee` (stroops) |
 |--------------------|--------|---------|----------------|----------|-----------|----------------------------|
-| `Ed25519` (worker `settle_invoice`) | 32 | 64 | 3,245,981 | 144 | 4,500 | 136,212 |
-| `Ed25519` (source `deposit_muxed`) | 32 | 64 | 1,256,826 | 144 | 524 | 71,092 |
-| `ML-DSA-44 + Ed25519` (root `set_budget`) | 1,312 | 2,420 | 4,375,559 | 0 | 2,032 | 18,711 |
-| `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,435,206 | 0 | 2,672 | 21,427 |
+| `Ed25519` (worker `settle_invoice`) | 32 | 64 | 3,252,928 | 144 | 4,500 | 136,523 |
+| `Ed25519` (source `deposit_muxed`) | 32 | 64 | 1,257,476 | 144 | 524 | 71,248 |
+| `ML-DSA-44 + Ed25519` (root `set_budget`) | 1,312 | 2,420 | 4,376,131 | 0 | 2,032 | 18,711 |
+| `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,434,634 | 0 | 2,672 | 21,427 |
 | `ML-DSA-87 + Ed25519` (root `set_budget`) | 2,592 | 4,627 | 7,162,893 | 0 | 3,312 | 25,372 |
 
 No host number is estimated; every host row comes directly from live `simulateTransaction` on `https://soroban-testnet.stellar.org`.
 
 ## Testnet status (Live Verified — Protocol 30)
 
-Executed via `node scripts/testnet_prove.mjs` against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, ledgers `6251153–6251172`). Full machine-readable evidence is committed at `evidence/testnet/proof.json` and `evidence/testnet/benchmark.json`:
+Executed via `node scripts/testnet_prove.mjs` against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, ledgers `6251274–6251294`). Full machine-readable evidence is committed at `evidence/testnet/proof.json` and `evidence/testnet/benchmark.json`:
 
-- `aegis-fleet`: `CBLH5ZVGJPMRG3YCQYLN26JCCFCRSMNA7LSR5ECTEBNNKU2VMG6UMUY5`
-- `aegis-merchant`: `CDFXMEVYZIB67YPEC3ZPVZSQKCAXQ3YRFJZB3572QS7UOBCHT3FJAFIW`
-- `aegis-vault-v1` (CAP-85 `ExternalRef`): `CABRFNYOXCBPEGFODJCYJ3C7DQQPBTINLWUEDIHEAQSDYVMHB2XHFAGN`
-- `aegis-vault-v2` (CAP-85 `Pinned` opt-out): `CAYHJYXIPTTROR5CNDDYFU5Y5GKE2WLETS5BD57FDDBIR4O3IDTECUMY`
-- Worker A `settle_invoice #1`: `0c7adc29dae3cee73debb72e73a7dc12d9175cfd7c0b549726fea4a2d4e1794d` (`SUCCESS`, ledger `6251165`, `feeCharged` `409904` stroops)
+- `aegis-fleet`: `CBMBGYD2HIDSVDKGFU5LOGUJ4YXBDWTJBRVJUDWY7VVXQ2LJJYPLEHYL`
+- `aegis-merchant`: `CC3PT75EHTTQCM2VOAJ7XFQM2EXBYW7MXQG3GGSQ6FLTCHYZCBATF27F`
+- `aegis-vault-v1` (CAP-85 `ExternalRef`): `CC43Y5TUSU4F5QUQA67C57VVEEMLPAYEW4LLQNDG44FQISZ74MDIKX7B`
+- `aegis-vault-v2` (CAP-85 `Pinned` opt-out): `CAO55C4JBOGTPPGA7Q52T2Q5XJCFMIQ4O6IDL5LFXEYR4CXSEZRMJBME`
+- Worker A `settle_invoice #1`: `7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6` (`SUCCESS`, ledger `6251286`, `feeCharged` `411014` stroops)
 - Worker B duplicate `settle_invoice #1` (pre-freeze): `HostError: Error(Contract, #22)` (`AlreadyPaid`), `vault.spent` unchanged at `10000000`
-- CAP-84 `deposit_muxed` `W...(id=42)`: `4e1d495b99dbef4978a9ed997998f3126254f352b8ca1910ec522e8b7f303ea7` (ledger `6251166`)
-- Emergency `freeze_session`: `54bc0d9227c9c3e56e6b72dab73bb33ed740525e501f9bb1add45f2a2a3212a2` (`lastModifiedLedgerSeq == 6251167`), followed by post-freeze Worker B rejection `HostError: Error(Contract, #15)` (`SessionFrozen`)
-- CAP-85 `extend_executable_ref_ttl`: `4c5193cbbdb1ad4720c7e9eec496e7a4ede3047f4e0c9fd5a981b92856217004` (`liveUntilLedgerSeq` `6372117` -> `7251168`, ledger `6251168`)
-- CAP-85 `detach_to_pinned_wasm`: `98d43f11c9a5083fd499ff0f1151159e629c108c2c7203164ec7eb137693ba43` (`Attached` -> `Pinned`, ledger `6251169`)
+- CAP-84 `deposit_muxed` `W...(id=42)`: `3d51a33193913e6d008b6f2bd8b486ce6239c70ad0aac1956dd79d13aa36c093` (ledger `6251287`)
+- Root `approve_invoice #3` (unpaid target): `ed65a99e503c7df0627ea431b08521243500a0d83b582928f2e4212206899b92` (ledger `6251288`)
+- Emergency `freeze_session`: `c61934d55f189a976afed8258b04cbd057c66aaee2bdd509b684cd02a5e432be` (`lastModifiedLedgerSeq == 6251289`), followed by post-freeze Worker B rejection on unpaid invoice #3: `HostError: Error(Contract, #15)` (`SessionFrozen`)
+- CAP-85 `extend_executable_ref_ttl`: `76ac24dadd8f97fc392e26136b051948bdf24043d290342161dc5e448d0d42dd` (`liveUntilLedgerSeq` `6372238` -> `6382239`, ledger `6251290`)
+- CAP-85 `detach_to_pinned_wasm`: `32d1deecddf84766f2a6135a0066ea25e928ecd7fcc5f20f746900c9af4eb23e` (`Attached` -> `Pinned`, ledger `6251291`)
 
 Operators can re-run or extend with their own funded key via `scripts/testnet_prove.mjs` or the CLI:
 

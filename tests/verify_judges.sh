@@ -81,7 +81,7 @@ check_testnet_proof() {
     console.log("contracts:", Object.keys(proof.contracts).length, "txs:", proof.transactions.length, "benchRows:", bench.rows.length);
   '
   if [ "${AEGISPQ_OFFLINE:-0}" != "1" ] && command -v curl >/dev/null 2>&1; then
-    local settle_tx="0c7adc29dae3cee73debb72e73a7dc12d9175cfd7c0b549726fea4a2d4e1794d"
+    local settle_tx="7310f4ad041d43221af48a402f87a68e421a66f63ce7bb2804ac75e175125ac6"
     local rpc_resp
     if rpc_resp=$(curl -sf -m 8 -X POST https://soroban-testnet.stellar.org \
       -H "Content-Type: application/json" \

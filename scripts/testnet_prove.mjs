@@ -705,6 +705,8 @@ async function deployCustomContract({ wasmHash, constructorArgs, label }) {
 }
 
 function vaultConstructorArgs(level, rootKey, token) {
+  // Order matches contracts/aegis-vault/src/lib.rs::__constructor (lines 139-147):
+  // root_key, classical_key, token, budget, high_value_threshold, executable_tag.
   return vecArg([
     mlDsaPublicKey(level, rootKey.publicKey),
     classicalKey("Ed25519", cosigner.rawPublicKey()),
@@ -947,7 +949,7 @@ async function runSelfCheck() {
 
   for (const message of [
     registerExecutableMessage(TAG, fromHex("00".repeat(32))),
-    extendExecutableRefMessage(TAG, TTL_EXTEND_THRESHOLD, TTL_EXTEND_TO),
+    extendExecutableRefMessage(TAG, 123_456, 234_567),
     deployVaultMessage(new Uint8Array(32).fill(1)),
   ]) {
     const proof = signFleetProof({
@@ -974,6 +976,75 @@ async function runSelfCheck() {
     auth: [],
   });
   assert(createOp.toXdr("hex").length > 0, "createCustomContract builds XDR");
+
+  const vaultCtorArgs = vecArg([
+    mlDsaPublicKey("Dsa65", ml65.publicKey),
+    classicalKey("Ed25519", operator.rawPublicKey()),
+    addressArg(token),
+    i128Arg(50_000_000n),
+    i128Arg(20_000_000n),
+    stringArg(TAG),
+  ]);
+  assertString(vaultCtorArgs.type, "scvVec", "vault constructor args ScVal vec");
+  assert(
+    Array.isArray(vaultCtorArgs.value) && vaultCtorArgs.value.length === 6,
+    "vault constructor args length matches __constructor order",
+  );
+
+  const executableTagKey = xdr.ScVal.scvExecutableTag(TAG);
+  assertString(executableTagKey.type, "scvExecutableTag", "executable ref storage key ScVal");
+  // DataKey::Session(Address) per contracts/aegis-vault/src/types.rs:106.
+  const sessionStorageKeyCheck = xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol("Session"),
+    addressArg(worker.publicKey()),
+  ]);
+  assertString(sessionStorageKeyCheck.type, "scvVec", "session storage key ScVal");
+  const accountLedgerKey = xdr.LedgerKey.account(
+    new xdr.LedgerKeyAccount({ accountId: operator.xdrPublicKey() }),
+  );
+  assertString(accountLedgerKey.type, "account", "account ledger key");
+  assertString(rpc.Durability.Persistent, "persistent", "rpc Durability.Persistent");
+  const archivalKey = xdr.LedgerKey.configSetting(
+    new xdr.LedgerKeyConfigSetting({
+      configSettingId: xdr.ConfigSettingId.configSettingStateArchival,
+    }),
+  );
+  assertString(archivalKey.type, "configSetting", "state archival config setting ledger key");
+  const archivalSettings = new xdr.StateArchivalSettings({
+    maxEntryTtl: 3_110_400,
+    minTemporaryTtl: 1_000,
+    minPersistentTtl: 2_073_600,
+    persistentRentRateDenominator: 1n,
+    tempRentRateDenominator: 1n,
+    maxEntriesToArchive: 1,
+    liveSorobanStateSizeWindowSampleSize: 1,
+    liveSorobanStateSizeWindowSamplePeriod: 1,
+    evictionScanSize: 1,
+    startingEvictionScanLevel: 1,
+  });
+  const archivalConfigEntry =
+    xdr.ConfigSettingEntry.configSettingStateArchival(archivalSettings);
+  const archivalEntryData =
+    xdr.LedgerEntryData.configSetting(archivalConfigEntry);
+  assertString(archivalEntryData.type, "configSetting", "config setting ledger entry data type");
+  assertString(
+    archivalEntryData.configSetting.type,
+    "configSettingStateArchival",
+    "state archival config setting entry type",
+  );
+  assert(
+    archivalEntryData.configSetting.stateArchivalSettings.maxEntryTtl === 3_110_400,
+    "state archival maxEntryTtl property access",
+  );
+
+  assert(
+    leadingContractErrorCode("HostError: Error(Contract, #22)\n\nEvent log") === 22,
+    "leading contract error code parsing",
+  );
+  assert(
+    leadingContractErrorCode("Event log\nHostError: Error(Contract, #22)") === null,
+    "leading contract error parser ignores non-leading matches",
+  );
 
   const attachedMode = decodeExecutableMode(
     xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Attached"), xdr.ScVal.scvString(TAG)]),
@@ -1009,6 +1080,8 @@ async function runSelfCheck() {
   );
   assertString(settlement.merchant, merchant, "decoded settlement merchant");
   assertBigInt(settlement.amount, 10_000_000n, "decoded settlement amount");
+  assert(typeof settlement.amount === "bigint", "decoded settlement amount is bigint");
+  assert(typeof settlement.spentAfter === "bigint", "decoded settlement spentAfter is bigint");
 
   const receipt = decodeReceipt(
     selfCheckMap([
@@ -1019,6 +1092,7 @@ async function runSelfCheck() {
     ]),
   );
   assertBigInt(receipt.amount, 10_000_000n, "decoded receipt amount");
+  assert(typeof receipt.amount === "bigint", "decoded receipt amount is bigint");
 
   const state = decodeVaultState(
     selfCheckMap([
@@ -1032,6 +1106,7 @@ async function runSelfCheck() {
     ]),
   );
   assertBigInt(state.budget, 50_000_000n, "decoded vault budget");
+  assert(typeof state.budget === "bigint" && typeof state.spent === "bigint", "decoded vault amounts are bigint");
   assert(state.rootLevel === 1, "decoded vault root level");
 
   const sessionView = decodeSessionView(
@@ -1057,6 +1132,11 @@ async function runSelfCheck() {
   );
   assert(sessionView.session.frozen === true, "decoded session frozen flag");
   assert(sessionView.isActive === false, "decoded session active flag");
+  assert(
+    typeof sessionView.windowRemaining === "bigint" &&
+      typeof sessionView.session.perTxCap === "bigint",
+    "decoded session amounts are bigint",
+  );
 
   const txData = new xdr.SorobanTransactionData({
     ext: xdr.SorobanTransactionDataExt.v0(),
@@ -1195,6 +1275,7 @@ async function main() {
 
   const merchantDeployment = await deployCustomContract({
     wasmHash: merchantWasmHash,
+    // contracts/aegis-merchant/src/lib.rs::__constructor (line 99): (admin, token).
     constructorArgs: [
       addressArg(source.publicKey()),
       addressArg(xlmSac),
@@ -1206,6 +1287,8 @@ async function main() {
 
   const fleetDeployment = await deployCustomContract({
     wasmHash: fleetWasmHash,
+    // contracts/aegis-fleet/src/lib.rs::__constructor (lines 196-202):
+    // (root_key, classical_key, timelock_secs, vault_tag).
     constructorArgs: [
       mlDsaPublicKey("Dsa65", root65.publicKey),
       classicalKey("Ed25519", cosigner.rawPublicKey()),
@@ -1402,7 +1485,8 @@ async function main() {
   assertBigInt(receipt.amount, 10_000_000n, "merchant receipt amount");
 
   // Worker B retries the same invoice. This is a simulation only: the chain
-  // must refuse it with AlreadyPaid (contract error 22) before any fee is paid.
+  // must refuse it with AlreadyPaid (contract error 22; contracts/aegis-vault/
+  // src/error.rs line 57) before any fee is paid.
   const workerBSettleCall = settleCall({
     vault: vault1Id,
     worker: workerB.publicKey(),
@@ -1426,9 +1510,11 @@ async function main() {
     throw new Error("worker B duplicate settlement simulation unexpectedly succeeded");
   }
   const workerBDuplicateError = workerBDuplicateSimulation.error;
-  assert(
-    /Error\(Contract,\s*#22\)(?!\d)/.test(workerBDuplicateError),
-    `worker B duplicate simulation error must contain Error(Contract, #22), got: ${workerBDuplicateError}`,
+  assertLeadingContractError(
+    workerBDuplicateError,
+    22,
+    "AlreadyPaid",
+    "worker B duplicate invoice 1",
   );
   console.log(`PASS worker B duplicate simulation rejected with AlreadyPaid (#22)`);
 
@@ -1471,6 +1557,27 @@ async function main() {
   assertBigInt(muxed42, 5_000_000n, "muxed balance id 42");
   assertBigInt(muxed0, 0n, "muxed balance id 0 stays zero");
 
+  // Approve an unpaid invoice for worker B before freezing so the post-freeze
+  // simulation exercises SessionFrozen (#15) rather than AlreadyPaid (#22).
+  // Contract: contracts/aegis-vault/src/lib.rs::settle_invoice calls
+  // load_active_session (lines 437-445) before apply_settlement; error codes are
+  // in contracts/aegis-vault/src/error.rs (SessionFrozen = 15 line 43,
+  // AlreadyPaid = 22 line 57).
+  await submitRootCall({
+    call: approveCall({
+      vault: vault1Id,
+      merchant: merchantId,
+      invoiceId: 3n,
+      token: xlmSac,
+      amount: 10_000_000n,
+      deadline,
+      agents: [workerB.publicKey()],
+    }),
+    level: "Dsa65",
+    rootKey: root65Key,
+    label: "approve invoice 3 for worker B post-freeze proof",
+  });
+
   // Same-ledger session freeze.
   const freezeResult = await submitRootCall({
     call: freezeSessionCall({
@@ -1494,6 +1601,8 @@ async function main() {
 
   // Prove the freeze write happened in the same ledger as the freeze
   // transaction, and that the frozen session is rejected on the next attempt.
+  // DataKey::Session(Address) is encoded as ScVal::Vec([Symbol("Session"), Address])
+  // (contracts/aegis-vault/src/types.rs::DataKey, line 106).
   const sessionStorageKey = xdr.ScVal.scvVec([
     xdr.ScVal.scvSymbol("Session"),
     addressArg(workerB.publicKey()),
@@ -1512,31 +1621,44 @@ async function main() {
     `worker B session entry was modified at ledger ${sessionLastModifiedLedgerSeq}, expected freeze ledger ${freezeResult.ledger}`,
   );
   const postFreezeLatest = await sdkClient.latestLedger();
+  const workerBInvoice3Call = settleCall({
+    vault: vault1Id,
+    worker: workerB.publicKey(),
+    merchant: encodeMuxedContract(merchantId, 3n),
+    invoiceId: 3n,
+    amount: 10_000_000n,
+  });
   const postFreezeAuth = await signAccountAuthorization({
-    call: workerBSettleCall,
+    call: workerBInvoice3Call,
     keypair: workerB,
     networkPassphrase: NETWORK_PASSPHRASE,
     expirationLedger: postFreezeLatest + 1000,
   });
   const postFreezeTx = await buildBaseTx(
     workerB,
-    invokeOperation(workerBSettleCall, [postFreezeAuth]),
+    invokeOperation(workerBInvoice3Call, [postFreezeAuth]),
   );
   const postFreezeSimulation = await server.simulateTransaction(postFreezeTx);
   if (!rpc.Api.isSimulationError(postFreezeSimulation)) {
-    throw new Error("post-freeze worker B settlement simulation unexpectedly succeeded");
+    throw new Error("post-freeze worker B simulation unexpectedly succeeded");
   }
   const postFreezeError = postFreezeSimulation.error;
-  assert(
-    /Error\(Contract,\s*#15\)(?!\d)/.test(postFreezeError),
-    `post-freeze worker B simulation must contain Error(Contract, #15), got: ${postFreezeError}`,
+  assertLeadingContractError(
+    postFreezeError,
+    15,
+    "SessionFrozen",
+    "post-freeze worker B unpaid invoice 3",
   );
-  console.log("PASS worker B freeze recorded in the freeze ledger and rejected as SessionFrozen (#15)");
+  console.log("PASS worker B freeze recorded in the freeze ledger and unpaid invoice 3 rejected as SessionFrozen (#15)");
 
   // CAP-85 fleet control surface: deterministic TTL extension plus the vault's
   // own opt-out detach. `propose_upgrade` binds its signature to the executing
   // ledger timestamp, so it is deliberately not used for proof stability; the
   // owner-signed TTL extension and pinned detach exercise both fleet controls.
+  //
+  // Executable reference entries are persistent contract data keyed by the
+  // protocol-defined ScVal::ExecutableTag(tag) (soroban-sdk executable_refs.rs;
+  // CONTRACT_EXECUTABLE_REF documentation in contracts/aegis-fleet/src/lib.rs).
   const executableRefKey = xdr.ScVal.scvExecutableTag(TAG);
   const executableRefBefore = await server.getContractData(
     fleetId,
@@ -1547,13 +1669,43 @@ async function main() {
     executableRefBefore.liveUntilLedgerSeq,
     "executable ref liveUntilLedgerSeq before extension",
   );
+  const latestLedgerBeforeExtend = nonNegativeInteger(
+    (await server.getLatestLedger()).sequence,
+    "latest ledger before executable ref TTL extension",
+  );
+  const archivalSettings = await readStateArchivalSettings();
+  if (archivalSettings.maxEntryTtl <= 0) {
+    throw new Error("Testnet stateArchival.maxEntryTtl is zero; cannot extend executable ref");
+  }
+  const remainingTtlBefore = liveUntilBefore - latestLedgerBeforeExtend;
+  if (remainingTtlBefore <= 0) {
+    throw new Error(
+      `executable ref is already expired (liveUntil ${liveUntilBefore}, latest ledger ${latestLedgerBeforeExtend})`,
+    );
+  }
+  const maxLiveUntil = latestLedgerBeforeExtend + archivalSettings.maxEntryTtl;
+  if (liveUntilBefore > maxLiveUntil) {
+    throw new Error(
+      `executable ref liveUntil ${liveUntilBefore} exceeds current network maximum ${maxLiveUntil}; cannot extend`,
+    );
+  }
+  const extendThreshold = remainingTtlBefore + 10;
+  const extendTo = remainingTtlBefore + 10_000;
+  if (extendThreshold <= 0 || extendTo < extendThreshold || extendTo > 0xffffffff) {
+    throw new Error(
+      `cannot derive valid TTL extension bounds (remaining ${remainingTtlBefore}, threshold ${extendThreshold}, extendTo ${extendTo})`,
+    );
+  }
+  console.log(
+    `PASS derived executable ref TTL extension: remaining ${remainingTtlBefore}, threshold ${extendThreshold}, extendTo ${extendTo}, maxEntryTtl ${archivalSettings.maxEntryTtl}`,
+  );
   const extendProof = signFleetProof({
     level: "Dsa65",
     mlDsaSecretKey: root65.secretKey,
     ed25519SecretKey: cosigner.rawSecretKey(),
     contractAddress: fleetId,
     networkPassphrase: NETWORK_PASSPHRASE,
-    message: extendExecutableRefMessage(TAG, TTL_EXTEND_THRESHOLD, TTL_EXTEND_TO),
+    message: extendExecutableRefMessage(TAG, extendThreshold, extendTo),
   });
   const extendResult = await submitContractCall({
     call: {
@@ -1562,8 +1714,8 @@ async function main() {
       args: [
         extendProof,
         stringArg(TAG),
-        u32Arg(TTL_EXTEND_THRESHOLD),
-        u32Arg(TTL_EXTEND_TO),
+        u32Arg(extendThreshold),
+        u32Arg(extendTo),
       ],
     },
     label: "extend fleet executable reference TTL",
@@ -1843,9 +1995,8 @@ async function main() {
       settlement.amount === 10_000_000n &&
       stateAfterDuplicate.spent === 10_000_000n &&
       merchantBalanceAfterDuplicate === 10_000_000n,
-    duplicateWorkerBRejectedAlreadyPaid22: /Error\(Contract,\s*#22\)(?!\d)/.test(
-      workerBDuplicateError,
-    ),
+    duplicateWorkerBRejectedAlreadyPaid22:
+      leadingContractErrorCode(workerBDuplicateError) === 22,
     merchantBalanceEqualVaultSpent:
       merchantBalanceAfterDuplicate === stateAfterDuplicate.spent,
     muxedDepositRoutedToId42: muxed42 === 5_000_000n,
@@ -1854,7 +2005,7 @@ async function main() {
       sessionLastModifiedLedgerSeq === freezeResult.ledger &&
       sessionBView.session.frozen === true &&
       sessionBView.isActive === false &&
-      /Error\(Contract,\s*#15\)(?!\d)/.test(postFreezeError),
+      leadingContractErrorCode(postFreezeError) === 15,
     fleetExecutableRefTtlExtended:
       liveUntilAfter > liveUntilBefore && executableRefHash === vaultWasmHash,
     vault2DetachedToPinnedWasm:
@@ -1981,7 +2132,7 @@ async function main() {
           invoiceId: "1",
           amountStroops: "10000000",
           error: workerBDuplicateError,
-          matchedContractError: "Error(Contract, #22)",
+          matchedContractError: "HostError: Error(Contract, #22)",
           expectedErrorName: "AlreadyPaid",
         },
         vaultStateAfterDuplicate: {
@@ -2016,8 +2167,9 @@ async function main() {
         frozen: sessionBView.session.frozen,
         isActive: sessionBView.isActive,
         sessionEntryLastModifiedLedgerSeq: sessionLastModifiedLedgerSeq,
+        postFreezeInvoiceId: "3",
         postFreezeSimulationError: postFreezeError,
-        matchedPostFreezeContractError: "Error(Contract, #15)",
+        matchedPostFreezeContractError: "HostError: Error(Contract, #15)",
         expectedPostFreezeErrorName: "SessionFrozen",
       },
       fleet: {
@@ -2029,8 +2181,12 @@ async function main() {
         extendTtl: {
           txHash: extendResult.hash,
           ledger: extendResult.ledger,
-          threshold: TTL_EXTEND_THRESHOLD,
-          extendTo: TTL_EXTEND_TO,
+          latestLedgerBefore: latestLedgerBeforeExtend,
+          remainingTtlBefore,
+          threshold: extendThreshold,
+          extendTo,
+          maxEntryTtl: archivalSettings.maxEntryTtl,
+          minPersistentTtl: archivalSettings.minPersistentTtl,
         },
         vault2ExecutableModeBefore: modeBefore,
         detachTxHash: detachResult.hash,
@@ -2104,11 +2260,31 @@ async function main() {
   console.log(`  updated ${resultsPath}`);
 }
 
-const isDirectRun =
-  Boolean(process.argv[1]) &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const selfPath = fileURLToPath(import.meta.url);
+const invokedPath = process.argv[1] ? resolve(process.argv[1]) : null;
+let directRun = invokedPath !== null && invokedPath === selfPath;
+let symlinkRun = false;
+if (invokedPath !== null && !directRun && existsSync(invokedPath)) {
+  try {
+    const invokedReal = realpathSync(invokedPath);
+    const selfReal = realpathSync(selfPath);
+    if (invokedReal === selfReal) {
+      symlinkRun = true;
+      directRun = true;
+    }
+  } catch {
+    // If realpath fails, fall through to normal import/no-run behavior.
+  }
+}
 
-if (isDirectRun) {
+if (symlinkRun) {
+  console.error(
+    `FAILED: invoke ${selfPath} by its real path, not through symlink ${invokedPath}`,
+  );
+  process.exit(2);
+}
+
+if (directRun) {
   const entry = process.argv.includes("--self-check") ? runSelfCheck : main;
   entry().catch((error) => {
     const message = error instanceof Error ? error.message : String(error);
