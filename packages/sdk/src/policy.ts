@@ -76,15 +76,30 @@ function deny(code: VaultErrorName, reason: string): PolicyDecision {
 /**
  * Evaluate exactly the checks the contract performs, in ledger order.
  *
- * Order matters for readable evidence: a duplicate invoice is reported as
- * `AlreadyPaid` even if the budget would also have been exceeded, because that
- * is the first check the contract reaches.
+ * `settle_invoice` loads and checks active session status (`SessionRevoked`,
+ * `SessionFrozen`, `SessionExpired`) before `apply_settlement` inspects the
+ * invoice (`AlreadyPaid`), matching contract error precedence on-chain.
  */
 export function evaluateSettlement(
   request: SettlementRequest,
   context: SettlementContext,
 ): PolicyDecision {
   const { invoice, session, vault } = context;
+
+  if (session) {
+    if (session.revoked) {
+      return deny("SessionRevoked", `session for ${session.delegate} is revoked`);
+    }
+    if (session.frozen) {
+      return deny("SessionFrozen", `session for ${session.delegate} is frozen`);
+    }
+    if (context.ledgerSequence > session.expiryLedger) {
+      return deny(
+        "SessionExpired",
+        `session expired at ledger ${session.expiryLedger}, current ledger is ${context.ledgerSequence}`,
+      );
+    }
+  }
 
   if (!invoice) {
     return deny(
@@ -134,18 +149,6 @@ export function evaluateSettlement(
 
   let windowSpent = 0n;
   if (session) {
-    if (session.revoked) {
-      return deny("SessionRevoked", `session for ${session.delegate} is revoked`);
-    }
-    if (session.frozen) {
-      return deny("SessionFrozen", `session for ${session.delegate} is frozen`);
-    }
-    if (context.ledgerSequence > session.expiryLedger) {
-      return deny(
-        "SessionExpired",
-        `session expired at ledger ${session.expiryLedger}, current ledger is ${context.ledgerSequence}`,
-      );
-    }
     if (!invoice.agents.includes(request.worker)) {
       return deny(
         "AgentNotAuthorizedForInvoice",

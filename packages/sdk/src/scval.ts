@@ -102,8 +102,34 @@ export function vaultAuthProof(params: {
   ]);
 }
 
-/** Fleet `RootProof`, the same two-factor shape as the vault proof. */
-export const rootProof = vaultAuthProof;
+/** Fleet `RootProof`, carrying both factors plus monotonic nonce and expiry ledger. */
+export function rootProof(params: {
+  level: MlDsaLevel;
+  mlDsaSignature: Uint8Array;
+  classicalKind: ClassicalSignatureKind;
+  classicalSignature?: Uint8Array;
+  nonce: bigint;
+  expiryLedger: number;
+}): xdr.ScVal {
+  return ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: ScVal.scvSymbol("classical"),
+      val: classicalSignature(params.classicalKind, params.classicalSignature),
+    }),
+    new xdr.ScMapEntry({
+      key: ScVal.scvSymbol("expiry_ledger"),
+      val: xdr.ScVal.scvU32(params.expiryLedger),
+    }),
+    new xdr.ScMapEntry({
+      key: ScVal.scvSymbol("ml_dsa"),
+      val: mlDsaSignature(params.level, params.mlDsaSignature),
+    }),
+    new xdr.ScMapEntry({
+      key: ScVal.scvSymbol("nonce"),
+      val: xdr.ScVal.scvU64(xdr.Uint64.fromString(params.nonce.toString())),
+    }),
+  ]);
+}
 
 /** Read the symbolic variant name of an encoded enum. */
 export function enumVariant(value: xdr.ScVal): string | undefined {

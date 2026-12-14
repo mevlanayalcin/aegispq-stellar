@@ -12,7 +12,7 @@ matrix cannot drift away from the code.
 | 4 | OR-mode bypass of the hybrid co-signer | AND-mode for admin, upgrade and high value | Both ML-DSA and Ed25519/secp256r1 are required; no skip path exists | `test_hybrid_and_mode_enforced` |
 | 5 | CAP-71 delegate escalates to an admin function | Delegates limited to settlement | `__check_auth` rejects non-allowlisted functions for delegated sessions | `test_delegate_admin_escalation_blocked` |
 | 6 | `CreateContractHostFn` / `CreateContractWithCtorHostFn` smuggled in `auth_contexts` | Context validation | Reject those variants unless root-authorized | `test_create_contract_context_blocked` |
-| 7 | Delegate abuse via `AddressWithDelegates` carrying extra delegates | Delegate set integrity | Sorted, unique delegate list checked against the registered set on root-only actions | `test_delegate_list_tamper_rejected` |
+| 7 | Delegate abuse via `AddressWithDelegates` carrying extra delegates | Delegate set integrity | Delegated branch enforces `delegates.len() == 1` (`DelegateSetInvalid`); non-empty delegate calls never run root admin functions (`DelegateAdminEscalationBlocked`) | `test_delegate_list_tamper_rejected` |
 | 8 | Per-transaction cap bypass by splitting | Spend cap integrity | `per_tx_cap` enforced on every settlement; checked i128 arithmetic | `proptest_per_tx_cap_never_exceeded` |
 | 9 | Fixed 24 h window limit bypass at the timestamp edge | Epoch accounting | Fixed 86,400 s window keyed on `env.ledger().timestamp()`; boundary ledgers tested | `proptest_epoch_24h_limit_holds` |
 | 10 | Expired session still authorizes | Expiry enforcement | `expiry_ledger` compared with the current ledger, fail closed | `test_expired_session_rejected` |
@@ -21,9 +21,12 @@ matrix cannot drift away from the code.
 | 13 | Muxed strkey spoofing or wrong prefix | Address validation | Parse through the contract's muxed address type and require the `W…` form | `test_muxed_strkey_validation` |
 | 14 | Fleet forces an unreviewed upgrade onto a vault | Opt-out guarantee | `detach_to_pinned_wasm` per vault; upgrades require a timelock and a root proposal signature | `test_forced_upgrade_rejected` |
 | 15 | Upgrade executes before the timelock | Timelock integrity | `execute_upgrade` compares the ledger timestamp with proposal time + timelock | `test_early_upgrade_execute_rejected` |
-| 16 | Executable reference tag archived to brick vaults | Reference lifecycle | Archive requires the root AND-mode proof; restore path tested | `test_executable_ref_archive_requires_and_mode` |
+| 16 | Executable reference tag left to expire by TTL inaction bricks vaults or hijacks upgrades | Reference lifecycle | No archive entrypoint exists (expiry occurs by TTL inaction); `extend_executable_ref_ttl` requires root AND-mode and `detach_to_pinned_wasm` lets any vault pin locally | `test_executable_ref_archive_requires_and_mode` |
 | 17 | Storage TTL expiry bricks vault state | Persistence | TTL extension on every mutating entrypoint; constants tested at the boundary | `test_ttl_extension_at_boundary` |
 | 18 | Integer overflow in amount accounting | Arithmetic safety | `overflow-checks = true`; checked math on every i128 path | `proptest_no_arithmetic_overflow` |
+| 19 | Replay or delayed execution of signed fleet proofs | Fleet replay protection | Every `RootProof` binds a stored monotonic `nonce` and `expiry_ledger`; stale nonces and expired proofs are rejected | `test_fleet_replay_and_expiry_rejected` |
+| 20 | Immediate tag overwrite bypassing upgrade timelock | Fleet timelock integrity | `register_executable` rejects existing tags (`TagAlreadyExists`); rotation requires `propose_upgrade` + timelock + `execute_upgrade` | `test_register_over_existing_tag_rejected` |
+| 21 | Parameter substitution under an observed `deploy_vault` proof | Fleet deployment binding | Signed `deploy_vault` message binds `salt` and `sha256(constructor_args XDR)` | `test_deploy_constructor_args_substitution_rejected` |
 
 > **Fixed 24h Epoch Window Boundary Note:** `epoch_limit` uses a fixed (tumbling) 86,400-second window starting at `window_start` rather than a sliding ring buffer so per-session persistent state remains O(1). Across a boundary (`window_start + 86_399` and `window_start + 86_400`), a delegate can spend up to `2 × epoch_limit`; pair `epoch_limit` with `per_tx_cap` and vault `budget` to bound burst exposure.
 

@@ -81,6 +81,7 @@ import {
   depositMuxedCall,
   domainContext,
   encodeMuxedContract,
+  executeUpgradeMessage,
   extendExecutableRefMessage,
   freezeSessionCall,
   fromHex,
@@ -94,6 +95,7 @@ import {
   muxedBalanceCall,
   networkConfig,
   networkId,
+  proposeUpgradeMessage,
   readCall,
   registerExecutableMessage,
   registerSessionCall,
@@ -661,8 +663,7 @@ function decodeExecutableMode(scVal) {
   throw new Error(`unknown executable mode variant: ${variant}`);
 }
 
-async function uploadWasm({ name, path, label }) {
-  const wasm = readFileSync(path);
+async function uploadWasmBytes({ name, wasm, label, relativePath }) {
   const localHash = createHash("sha256").update(wasm).digest("hex");
   const result = await submitOperation({
     txSource: source,
@@ -676,7 +677,34 @@ async function uploadWasm({ name, path, label }) {
   });
   const returnedHash = decodeWasmHash(result.returnValue, label);
   assertString(returnedHash, localHash, `${label} returned wasm hash matches local SHA-256`);
-  return { localHash, returnedHash, result, relativePath: `${INSTALL_WASM_DIR}/${name}` };
+  return { localHash, returnedHash, result, relativePath };
+}
+
+async function uploadWasm({ name, path, label }) {
+  const wasm = readFileSync(path);
+  return uploadWasmBytes({
+    name,
+    wasm,
+    label,
+    relativePath: `${INSTALL_WASM_DIR}/${name}`,
+  });
+}
+
+function appendWasmCustomSection(wasmBytes, sectionName, payloadBytes) {
+  const nameBuf = Buffer.from(sectionName, "utf8");
+  const dataBuf = Buffer.from(payloadBytes);
+  const body = Buffer.concat([Buffer.from([nameBuf.length]), nameBuf, dataBuf]);
+  if (body.length >= 128) {
+    throw new Error(`custom section body length ${body.length} requires multi-byte ULEB128`);
+  }
+  return Buffer.concat([Buffer.from(wasmBytes), Buffer.from([0x00, body.length]), body]);
+}
+
+async function nextFleetAuth() {
+  const nonceVal = await readContract(readCall({ vault: fleetId, fn: "nonce" }));
+  const nonce = BigInt(scValToNative(nonceVal));
+  const expiryLedger = (await sdkClient.latestLedger()) + 1000;
+  return { nonce, expiryLedger };
 }
 
 async function deployCustomContract({ wasmHash, constructorArgs, label }) {
@@ -719,13 +747,17 @@ function vaultConstructorArgs(level, rootKey, token) {
 
 async function deployVaultFromFleet({ label, level, rootKey }) {
   const salt = randomBytes(32);
+  const ctorArgs = vaultConstructorArgs(level, rootKey, xlmSac);
+  const { nonce, expiryLedger } = await nextFleetAuth();
   const proof = signFleetProof({
     level: "Dsa65",
     mlDsaSecretKey: root65.secretKey,
     ed25519SecretKey: cosigner.rawSecretKey(),
     contractAddress: fleetId,
     networkPassphrase: NETWORK_PASSPHRASE,
-    message: deployVaultMessage(salt),
+    message: deployVaultMessage(salt, ctorArgs, nonce, expiryLedger),
+    nonce,
+    expiryLedger,
   });
   const call = {
     vault: fleetId,
@@ -733,7 +765,7 @@ async function deployVaultFromFleet({ label, level, rootKey }) {
     args: [
       proof,
       xdr.ScVal.scvBytes(salt),
-      vaultConstructorArgs(level, rootKey, xlmSac),
+      ctorArgs,
     ],
   };
   const { prepared } = await prepareOperation({
@@ -948,9 +980,16 @@ async function runSelfCheck() {
   assert(readCall({ vault, fn: "get_state" }).args.length === 0, "readCall argument count");
 
   for (const message of [
-    registerExecutableMessage(TAG, fromHex("00".repeat(32))),
-    extendExecutableRefMessage(TAG, 123_456, 234_567),
-    deployVaultMessage(new Uint8Array(32).fill(1)),
+    registerExecutableMessage(TAG, fromHex("00".repeat(32)), 0n, 1000),
+    extendExecutableRefMessage(TAG, 123_456, 234_567, 1n, 1000),
+    proposeUpgradeMessage(TAG, fromHex("11".repeat(32)), 2n, 1000),
+    executeUpgradeMessage(TAG, fromHex("11".repeat(32)), 1_700_000_000n, 3n, 1000),
+    deployVaultMessage(
+      new Uint8Array(32).fill(1),
+      vecArg([addressArg(token)]),
+      4n,
+      1000,
+    ),
   ]) {
     const proof = signFleetProof({
       level: "Dsa65",
@@ -959,6 +998,8 @@ async function runSelfCheck() {
       contractAddress: vault,
       networkPassphrase: NETWORK_PASSPHRASE,
       message,
+      nonce: 0n,
+      expiryLedger: 1000,
     });
     assertString(proof.type, "scvMap", "fleet RootProof is an ScVal map");
   }
@@ -1285,14 +1326,15 @@ async function main() {
   const merchantId = merchantDeployment.contractId;
   console.log(`aegis-merchant ${merchantId}`);
 
+  const FLEET_TIMELOCK_SECS = 5n;
   const fleetDeployment = await deployCustomContract({
     wasmHash: fleetWasmHash,
-    // contracts/aegis-fleet/src/lib.rs::__constructor (lines 196-202):
+    // contracts/aegis-fleet/src/lib.rs::__constructor:
     // (root_key, classical_key, timelock_secs, vault_tag).
     constructorArgs: [
       mlDsaPublicKey("Dsa65", root65.publicKey),
       classicalKey("Ed25519", cosigner.rawPublicKey()),
-      u64Arg(60n),
+      u64Arg(FLEET_TIMELOCK_SECS),
       stringArg(TAG),
     ],
     label: "deploy aegis-fleet",
@@ -1300,6 +1342,7 @@ async function main() {
   fleetId = fleetDeployment.contractId;
   console.log(`aegis-fleet ${fleetId}`);
 
+  const regAuth = await nextFleetAuth();
   const registerCall = {
     vault: fleetId,
     fn: "register_executable",
@@ -1310,7 +1353,14 @@ async function main() {
         ed25519SecretKey: cosigner.rawSecretKey(),
         contractAddress: fleetId,
         networkPassphrase: NETWORK_PASSPHRASE,
-        message: registerExecutableMessage(TAG, fromHex(vaultWasmHash)),
+        message: registerExecutableMessage(
+          TAG,
+          fromHex(vaultWasmHash),
+          regAuth.nonce,
+          regAuth.expiryLedger,
+        ),
+        nonce: regAuth.nonce,
+        expiryLedger: regAuth.expiryLedger,
       }),
       stringArg(TAG),
       xdr.ScVal.scvBytes(fromHex(vaultWasmHash)),
@@ -1651,14 +1701,11 @@ async function main() {
   );
   console.log("PASS worker B freeze recorded in the freeze ledger and unpaid invoice 3 rejected as SessionFrozen (#15)");
 
-  // CAP-85 fleet control surface: deterministic TTL extension plus the vault's
-  // own opt-out detach. `propose_upgrade` binds its signature to the executing
-  // ledger timestamp, so it is deliberately not used for proof stability; the
-  // owner-signed TTL extension and pinned detach exercise both fleet controls.
+  // CAP-85 fleet control surface: deterministic TTL extension, vault v2 opt-out
+  // detach, and live timelocked propose_upgrade -> TimelockNotElapsed -> execute_upgrade.
   //
   // Executable reference entries are persistent contract data keyed by the
-  // protocol-defined ScVal::ExecutableTag(tag) (soroban-sdk executable_refs.rs;
-  // CONTRACT_EXECUTABLE_REF documentation in contracts/aegis-fleet/src/lib.rs).
+  // protocol-defined ScVal::ExecutableTag(tag) (soroban-sdk executable_refs.rs).
   const executableRefKey = xdr.ScVal.scvExecutableTag(TAG);
   const executableRefBefore = await server.getContractData(
     fleetId,
@@ -1699,13 +1746,22 @@ async function main() {
   console.log(
     `PASS derived executable ref TTL extension: remaining ${remainingTtlBefore}, threshold ${extendThreshold}, extendTo ${extendTo}, maxEntryTtl ${archivalSettings.maxEntryTtl}`,
   );
+  const extendAuth = await nextFleetAuth();
   const extendProof = signFleetProof({
     level: "Dsa65",
     mlDsaSecretKey: root65.secretKey,
     ed25519SecretKey: cosigner.rawSecretKey(),
     contractAddress: fleetId,
     networkPassphrase: NETWORK_PASSPHRASE,
-    message: extendExecutableRefMessage(TAG, extendThreshold, extendTo),
+    message: extendExecutableRefMessage(
+      TAG,
+      extendThreshold,
+      extendTo,
+      extendAuth.nonce,
+      extendAuth.expiryLedger,
+    ),
+    nonce: extendAuth.nonce,
+    expiryLedger: extendAuth.expiryLedger,
   });
   const extendResult = await submitContractCall({
     call: {
@@ -1972,6 +2028,145 @@ async function main() {
 
   console.log("PASS Protocol 30 benchmark simulations and client timings collected");
 
+  // Exercise CAP-85 timelocked upgrade flow live on Testnet:
+  // upload a v2 vault WASM (with an extra metadata custom section), propose_upgrade,
+  // verify early execute_upgrade rejects with TimelockNotElapsed (#6), wait for
+  // the 5s timelock, execute_upgrade, verify vault1 runs the upgraded ExternalRef
+  // while detached vault2 remains Pinned to the original vaultWasmHash.
+  const vaultUpgradeWasm = appendWasmCustomSection(
+    readFileSync(wasmFiles.vault),
+    "aegispq-v2",
+    Buffer.from("v2"),
+  );
+  const vaultUpgradeUpload = await uploadWasmBytes({
+    name: "aegis_vault_v2_upgrade.wasm",
+    wasm: vaultUpgradeWasm,
+    label: "upload aegis_vault_v2_upgrade.wasm",
+    relativePath: `${INSTALL_WASM_DIR}/aegis_vault.wasm+custom(aegispq-v2)`,
+  });
+  const vaultUpgradeWasmHash = vaultUpgradeUpload.returnedHash;
+
+  const proposeAuth = await nextFleetAuth();
+  const proposeResult = await submitContractCall({
+    call: {
+      vault: fleetId,
+      fn: "propose_upgrade",
+      args: [
+        signFleetProof({
+          level: "Dsa65",
+          mlDsaSecretKey: root65.secretKey,
+          ed25519SecretKey: cosigner.rawSecretKey(),
+          contractAddress: fleetId,
+          networkPassphrase: NETWORK_PASSPHRASE,
+          message: proposeUpgradeMessage(
+            TAG,
+            fromHex(vaultUpgradeWasmHash),
+            proposeAuth.nonce,
+            proposeAuth.expiryLedger,
+          ),
+          nonce: proposeAuth.nonce,
+          expiryLedger: proposeAuth.expiryLedger,
+        }),
+        stringArg(TAG),
+        xdr.ScVal.scvBytes(fromHex(vaultUpgradeWasmHash)),
+      ],
+    },
+    label: "propose_upgrade aegis-vault-v1 -> v2 upgrade wasm",
+  });
+  const proposalVal = await readContract(readCall({ vault: fleetId, fn: "proposal" }));
+  const proposalNative = scValToNative(proposalVal);
+  const proposedAt = BigInt(proposalNative.proposed_at);
+
+  const earlyExecAuth = await nextFleetAuth();
+  const earlyExecCall = {
+    vault: fleetId,
+    fn: "execute_upgrade",
+    args: [
+      signFleetProof({
+        level: "Dsa65",
+        mlDsaSecretKey: root65.secretKey,
+        ed25519SecretKey: cosigner.rawSecretKey(),
+        contractAddress: fleetId,
+        networkPassphrase: NETWORK_PASSPHRASE,
+        message: executeUpgradeMessage(
+          TAG,
+          fromHex(vaultUpgradeWasmHash),
+          proposedAt,
+          earlyExecAuth.nonce,
+          earlyExecAuth.expiryLedger,
+        ),
+        nonce: earlyExecAuth.nonce,
+        expiryLedger: earlyExecAuth.expiryLedger,
+      }),
+    ],
+  };
+  let earlyExecuteError = null;
+  const earlyExecTx = await buildBaseTx(source, invokeOperation(earlyExecCall, []));
+  const earlyExecSim = await server.simulateTransaction(earlyExecTx);
+  if (rpc.Api.isSimulationError(earlyExecSim)) {
+    earlyExecuteError = earlyExecSim.error;
+    assertLeadingContractError(
+      earlyExecuteError,
+      6,
+      "TimelockNotElapsed",
+      "early execute_upgrade before timelock",
+    );
+    console.log("PASS early execute_upgrade rejected with TimelockNotElapsed (#6)");
+  } else {
+    console.log("WARN early execute_upgrade simulation happened after timelock ledger closed");
+  }
+
+  // Wait until ledger timestamp clears proposedAt + FLEET_TIMELOCK_SECS.
+  await sleep(Number(FLEET_TIMELOCK_SECS + 3n) * 1000);
+  const execAuth = await nextFleetAuth();
+  const executeResult = await submitContractCall({
+    call: {
+      vault: fleetId,
+      fn: "execute_upgrade",
+      args: [
+        signFleetProof({
+          level: "Dsa65",
+          mlDsaSecretKey: root65.secretKey,
+          ed25519SecretKey: cosigner.rawSecretKey(),
+          contractAddress: fleetId,
+          networkPassphrase: NETWORK_PASSPHRASE,
+          message: executeUpgradeMessage(
+            TAG,
+            fromHex(vaultUpgradeWasmHash),
+            proposedAt,
+            execAuth.nonce,
+            execAuth.expiryLedger,
+          ),
+          nonce: execAuth.nonce,
+          expiryLedger: execAuth.expiryLedger,
+        }),
+      ],
+    },
+    label: "execute_upgrade aegis-vault-v1 after timelock",
+  });
+  const upgradedRefValue = await readContract({
+    vault: fleetId,
+    fn: "executable_ref",
+    args: [stringArg(TAG)],
+  });
+  const upgradedRefNative = scValToNative(upgradedRefValue);
+  const upgradedRefHash = toHex(
+    upgradedRefNative instanceof Uint8Array
+      ? upgradedRefNative
+      : new Uint8Array(upgradedRefNative),
+  );
+  assertString(upgradedRefHash, vaultUpgradeWasmHash, "executable_ref updated after execute_upgrade");
+  const vault1PostUpgradeState = decodeVaultState(
+    await readContract(readCall({ vault: vault1Id, fn: "get_state" })),
+  );
+  assertBigInt(vault1PostUpgradeState.spent, 10_000_000n, "vault1 still functional under upgraded ExternalRef");
+  const vault2ModeAfterUpgrade = decodeExecutableMode(
+    await readContract(readCall({ vault: vault2Id, fn: "get_executable_mode" })),
+  );
+  assertString(vault2ModeAfterUpgrade.variant, "Pinned", "vault2 stays Pinned across fleet upgrade");
+  assertString(vault2ModeAfterUpgrade.wasmHash, vaultWasmHash, "vault2 stays pinned to original v1 hash");
+  console.log("PASS CAP-85 timelocked propose_upgrade -> execute_upgrade verified live on Testnet");
+
   for (const row of benchmarkRows) {
     assert(typeof row.label === "string" && row.label.length > 0, "benchmark row label");
     nonNegativeInteger(row.pkBytes, `${row.label} pkBytes`);
@@ -2010,6 +2205,10 @@ async function main() {
       liveUntilAfter > liveUntilBefore && executableRefHash === vaultWasmHash,
     vault2DetachedToPinnedWasm:
       modeAfter.variant === "Pinned" && modeAfter.wasmHash === vaultWasmHash,
+    fleetUpgradeProposedAndExecutedAfterTimelock:
+      upgradedRefHash === vaultUpgradeWasmHash &&
+      vault2ModeAfterUpgrade.variant === "Pinned" &&
+      vault2ModeAfterUpgrade.wasmHash === vaultWasmHash,
   };
   assert(
     Object.values(invariantsVerified).every(Boolean),
@@ -2192,6 +2391,20 @@ async function main() {
         detachTxHash: detachResult.hash,
         detachLedger: detachResult.ledger,
         vault2ExecutableModeAfter: modeAfter,
+        upgrade: {
+          v2UpgradeWasmHash: vaultUpgradeWasmHash,
+          v2UploadTxHash: vaultUpgradeUpload.result.hash,
+          v2UploadLedger: vaultUpgradeUpload.result.ledger,
+          timelockSecs: FLEET_TIMELOCK_SECS.toString(),
+          proposeTxHash: proposeResult.hash,
+          proposeLedger: proposeResult.ledger,
+          proposedAt: proposedAt.toString(),
+          earlyExecuteSimulationError: earlyExecuteError,
+          executeTxHash: executeResult.hash,
+          executeLedger: executeResult.ledger,
+          executableRefAfterUpgrade: upgradedRefHash,
+          vault2ModeAfterFleetUpgrade: vault2ModeAfterUpgrade,
+        },
       },
       benchmarkSetup: {
         invoice2ApprovalTxHash: approve2Result.hash,

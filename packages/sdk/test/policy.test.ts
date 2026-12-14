@@ -311,6 +311,36 @@ describe("settlement policy: session envelope", () => {
     }
   });
 
+  it("reports SessionFrozen before AlreadyPaid to match contract check order", () => {
+    const decision = evaluateSettlement(
+      {
+        worker: WORKER_A,
+        merchant: MERCHANT,
+        invoiceId: 1n,
+        token: TOKEN,
+        amount: 2n * XLM,
+      },
+      context({
+        invoice: {
+          merchant: MERCHANT,
+          invoiceId: 1n,
+          token: TOKEN,
+          amount: 2n * XLM,
+          deadline: NOW + 3600n,
+          agents: [WORKER_A],
+          status: "Paid",
+          paidAt: NOW,
+        },
+        session: session({ frozen: true }),
+      }),
+    );
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) {
+      expect(decision.code).toBe("SessionFrozen");
+      expect(decision.numeric).toBe(15);
+    }
+  });
+
   it("requires the token and destination allowlists", () => {
     const badToken = evaluateSettlement(
       {

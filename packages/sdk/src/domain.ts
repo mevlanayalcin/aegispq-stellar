@@ -72,16 +72,18 @@ export function authMessage(
 
 /**
  * Fleet operations are plain messages, not Soroban auth entries:
- * `"AegisPQ:fleet:v1:" || op || <operation specific fields>`.
+ * `"AegisPQ:fleet:v1:" || op || <operation specific fields> || nonce(be64) || expiry_ledger(be32)`.
  */
 export function fleetMessage(
   op: number,
   fields: Uint8Array[],
+  nonce: bigint,
+  expiryLedger: number,
 ): Uint8Array {
   const prefix = new Uint8Array(18);
   prefix.set(te("AegisPQ:fleet:v1:"), 0);
   prefix[17] = op;
-  return concat(prefix, ...fields);
+  return concat(prefix, ...fields, u64Bytes(nonce), u32Bytes(expiryLedger));
 }
 
 export function u64Bytes(value: bigint): Uint8Array {

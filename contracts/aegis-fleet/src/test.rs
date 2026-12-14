@@ -75,28 +75,47 @@ impl Owner {
         ))
     }
 
-    /// Signs one fleet operation message with both factors.
-    fn proof(&self, env: &Env, fleet: &Address, message: &[u8]) -> RootProof {
+    /// Signs one fleet operation message with both factors, bound to `nonce` and `expiry_ledger`.
+    fn proof(
+        &self,
+        env: &Env,
+        fleet: &Address,
+        payload: &[u8],
+        nonce: u64,
+        expiry_ledger: u32,
+    ) -> RootProof {
+        let mut full = StdVec::from(payload);
+        full.extend_from_slice(&nonce.to_be_bytes());
+        full.extend_from_slice(&expiry_ledger.to_be_bytes());
         let context = domain_context(env, fleet);
         let sig: Signature<MlDsa65> = self
             .ml
             .expanded_key()
-            .sign_deterministic(message, &context)
+            .sign_deterministic(&full, &context)
             .expect("ml-dsa signing");
         let enc: EncodedSignature<MlDsa65> = sig.encode();
         let classical = ClassicalSignature::Ed25519(BytesN::from_array(
             env,
-            &self.classical.sign(message).to_bytes(),
+            &self.classical.sign(&full).to_bytes(),
         ));
         RootProof {
             ml_dsa: MlDsaSignature::Dsa65(bytes_n(env, enc.as_slice())),
             classical,
+            nonce,
+            expiry_ledger,
         }
     }
 
     /// A structurally valid proof that is missing the classical factor.
-    fn ml_only_proof(&self, env: &Env, fleet: &Address, message: &[u8]) -> RootProof {
-        let mut proof = self.proof(env, fleet, message);
+    fn ml_only_proof(
+        &self,
+        env: &Env,
+        fleet: &Address,
+        payload: &[u8],
+        nonce: u64,
+        expiry_ledger: u32,
+    ) -> RootProof {
+        let mut proof = self.proof(env, fleet, payload, nonce, expiry_ledger);
         proof.classical = ClassicalSignature::None;
         proof
     }
@@ -126,11 +145,10 @@ fn register_message(tag: &str, wasm_hash: &[u8; 32]) -> StdVec<u8> {
     message
 }
 
-fn propose_message(tag: &str, wasm_hash: &[u8; 32], proposed_at: u64) -> StdVec<u8> {
+fn propose_message(tag: &str, wasm_hash: &[u8; 32]) -> StdVec<u8> {
     let mut message = operation_prefix(OP_PROPOSE);
     message.extend_from_slice(tag.as_bytes());
     message.extend_from_slice(wasm_hash);
-    message.extend_from_slice(&proposed_at.to_be_bytes());
     message
 }
 
@@ -150,9 +168,13 @@ fn extend_message(tag: &str, threshold: u32, extend_to: u32) -> StdVec<u8> {
     message
 }
 
-fn deploy_message(salt: &[u8; 32]) -> StdVec<u8> {
+fn deploy_message(env: &Env, salt: &[u8; 32], args: &soroban_sdk::Vec<Val>) -> StdVec<u8> {
+    let xdr_bytes = soroban_sdk::xdr::ToXdr::to_xdr(args.clone(), env);
+    let raw: StdVec<u8> = xdr_bytes.iter().collect();
+    let args_hash = sha256(&raw);
     let mut message = operation_prefix(OP_DEPLOY);
     message.extend_from_slice(salt);
+    message.extend_from_slice(&args_hash);
     message
 }
 
@@ -189,17 +211,22 @@ impl Fixture {
         String::from_str(&self.env, "aegis-vault-v1")
     }
 
+    fn sign(&self, payload: &[u8]) -> RootProof {
+        let nonce = self.client().nonce();
+        let expiry = self.env.ledger().sequence() + 100;
+        self.owner.proof(&self.env, &self.fleet, payload, nonce, expiry)
+    }
+
     fn register(&self, tag: &str, hash: &Wasm) -> TryOut {
         let message = register_message(tag, &hash.bytes);
-        let proof = self.owner.proof(&self.env, &self.fleet, &message);
+        let proof = self.sign(&message);
         self.client()
             .try_register_executable(&proof, &String::from_str(&self.env, tag), &hash.hash)
     }
 
     fn propose(&self, tag: &str, hash: &Wasm) -> TryOut {
-        let proposed_at = self.env.ledger().timestamp();
-        let message = propose_message(tag, &hash.bytes, proposed_at);
-        let proof = self.owner.proof(&self.env, &self.fleet, &message);
+        let message = propose_message(tag, &hash.bytes);
+        let proof = self.sign(&message);
         self.client()
             .try_propose_upgrade(&proof, &String::from_str(&self.env, tag), &hash.hash)
     }
@@ -240,7 +267,7 @@ impl Fixture {
             &proposal.wasm_hash.to_array(),
             proposal.proposed_at,
         );
-        let proof = self.owner.proof(&self.env, &self.fleet, &message);
+        let proof = self.sign(&message);
         self.client().try_execute_upgrade(&proof)
     }
 
@@ -277,7 +304,10 @@ fn test_register_and_rotate_requires_both_factors() {
 
     // ML-DSA alone is refused before anything is written.
     let message = register_message("aegis-vault-v1", &hash.bytes);
-    let ml_only = f.owner.ml_only_proof(&f.env, &f.fleet, &message);
+    let expiry = f.env.ledger().sequence() + 100;
+    let ml_only = f
+        .owner
+        .ml_only_proof(&f.env, &f.fleet, &message, 0, expiry);
     let refused = f
         .client()
         .try_register_executable(&ml_only, &f.tag(), &hash.hash);
@@ -286,20 +316,24 @@ fn test_register_and_rotate_requires_both_factors() {
         Some(Error::ClassicalSignatureRequired)
     );
     assert!(!f.client().has_executable_ref(&f.tag()));
+    assert_eq!(f.client().nonce(), 0);
 
-    // Both factors: the tag is registered.
+    // Both factors: the tag is registered and nonce advances.
     f.register("aegis-vault-v1", &hash).unwrap().unwrap();
     assert!(f.client().has_executable_ref(&f.tag()));
     assert_eq!(f.client().executable_ref(&f.tag()), Some(hash.hash.clone()));
+    assert_eq!(f.client().nonce(), 1);
 
-    // A stale proof for the previous hash cannot rotate the tag to a new hash.
+    // A stale proof for another hash cannot rotate even on another tag.
     let new_hash = f.wasm(2);
-    let stale = register_message("aegis-vault-v1", &hash.bytes);
-    let stale_proof = f.owner.proof(&f.env, &f.fleet, &stale);
-    let replay = f
-        .client()
-        .try_register_executable(&stale_proof, &f.tag(), &new_hash.hash);
-    assert!(replay.is_err(), "a proof for another hash must not rotate");
+    let stale = register_message("other-tag", &hash.bytes);
+    let stale_proof = f.owner.proof(&f.env, &f.fleet, &stale, 1, expiry);
+    let replay = f.client().try_register_executable(
+        &stale_proof,
+        &String::from_str(&f.env, "other-tag"),
+        &new_hash.hash,
+    );
+    assert!(replay.is_err(), "a proof for another hash must not register");
     assert_eq!(f.client().executable_ref(&f.tag()), Some(hash.hash.clone()));
 }
 
@@ -311,9 +345,7 @@ fn test_forced_upgrade_rejected() {
 
     // Without a proposal there is nothing to execute. The contract loads the
     // proposal before verifying any proof, so any well-formed proof will do.
-    let no_proposal_proof =
-        f.owner
-            .proof(&f.env, &f.fleet, &execute_message("none", &[0u8; 32], 0));
+    let no_proposal_proof = f.sign(&execute_message("none", &[0u8; 32], 0));
     let no_proposal = f.client().try_execute_upgrade(&no_proposal_proof);
     assert_eq!(contract_error(no_proposal), Some(Error::NoProposal));
 
@@ -340,26 +372,21 @@ fn test_forced_upgrade_rejected() {
     // `deploy_vault` only creates new instances and cannot target an existing
     // contract: it derives the address from this fleet's address and the salt.
     let salt = [7u8; 32];
-    let message = deploy_message(&salt);
-    let proof = f.owner.proof(&f.env, &f.fleet, &message);
-    let deployed = f.client().try_deploy_vault(
-        &proof,
-        &BytesN::from_array(&f.env, &salt),
-        &soroban_sdk::Vec::new(&f.env),
-    );
-    // The unit-test host has no wasm code entry for the external ref, so the
-    // deploy cannot complete here. What matters is that it is the *only* address
-    // creating path and that it requires the owner proof: an unproven call is
-    // refused before any deployment is attempted.
+    let args = soroban_sdk::Vec::new(&f.env);
+    let message = deploy_message(&f.env, &salt, &args);
+    let proof = f.sign(&message);
+    let deployed = f
+        .client()
+        .try_deploy_vault(&proof, &BytesN::from_array(&f.env, &salt), &args);
     let _ = deployed;
     let unproven_salt = [8u8; 32];
     // A proof over a different salt is not a proof for this deployment.
-    let unproven_message = deploy_message(&[9u8; 32]);
-    let wrong = f.owner.proof(&f.env, &f.fleet, &unproven_message);
+    let unproven_message = deploy_message(&f.env, &[9u8; 32], &args);
+    let wrong = f.sign(&unproven_message);
     let refused = f.client().try_deploy_vault(
         &wrong,
         &BytesN::from_array(&f.env, &unproven_salt),
-        &soroban_sdk::Vec::new(&f.env),
+        &args,
     );
     assert!(refused.is_err(), "a deploy must carry the owner's proof");
 }
@@ -402,10 +429,14 @@ fn test_executable_ref_archive_requires_and_mode() {
     let hash = f.wasm(9);
     f.register("aegis-vault-v1", &hash).unwrap().unwrap();
 
-    // Reference entries cannot be deleted, only left to expire, so the lifecycle
-    // control is TTL management. It is an owner action with both factors.
+    // Reference entries cannot be deleted, only left to expire by TTL inaction,
+    // so the lifecycle control is TTL management. Extending requires both factors.
     let message = extend_message("aegis-vault-v1", 1_000, 500_000);
-    let ml_only = f.owner.ml_only_proof(&f.env, &f.fleet, &message);
+    let expiry = f.env.ledger().sequence() + 100;
+    let nonce = f.client().nonce();
+    let ml_only = f
+        .owner
+        .ml_only_proof(&f.env, &f.fleet, &message, nonce, expiry);
     let refused =
         f.client()
             .try_extend_executable_ref_ttl(&ml_only, &f.tag(), &1_000u32, &500_000u32);
@@ -414,7 +445,7 @@ fn test_executable_ref_archive_requires_and_mode() {
         Some(Error::ClassicalSignatureRequired)
     );
 
-    let proof = f.owner.proof(&f.env, &f.fleet, &message);
+    let proof = f.sign(&message);
     f.client()
         .try_extend_executable_ref_ttl(&proof, &f.tag(), &1_000u32, &500_000u32)
         .unwrap()
@@ -425,11 +456,17 @@ fn test_executable_ref_archive_requires_and_mode() {
         "the reference TTL must be extended, got {extended}"
     );
 
-    // The restore path: the tag still resolves, and re-registering it is the only
-    // way its hash changes.
+    // Rotating an active tag via register_executable is rejected; upgrades must
+    // go through propose_upgrade -> timelock -> execute_upgrade.
     assert_eq!(f.client().executable_ref(&f.tag()), Some(hash.hash.clone()));
     let rotated = f.wasm(10);
-    f.register("aegis-vault-v1", &rotated).unwrap().unwrap();
+    assert_eq!(
+        contract_error(f.register("aegis-vault-v1", &rotated)),
+        Some(Error::TagAlreadyExists)
+    );
+    f.propose("aegis-vault-v1", &rotated).unwrap().unwrap();
+    f.env.ledger().set_timestamp(START + TIMELOCK);
+    f.execute().unwrap().unwrap();
     assert_eq!(
         f.client().executable_ref(&f.tag()),
         Some(rotated.hash.clone())
@@ -438,7 +475,7 @@ fn test_executable_ref_archive_requires_and_mode() {
     // Extending an unregistered tag is refused rather than silently creating one.
     let unknown_tag = String::from_str(&f.env, "does-not-exist");
     let message = extend_message("does-not-exist", 1_000, 500_000);
-    let proof = f.owner.proof(&f.env, &f.fleet, &message);
+    let proof = f.sign(&message);
     let unknown =
         f.client()
             .try_extend_executable_ref_ttl(&proof, &unknown_tag, &1_000u32, &500_000u32);
@@ -451,12 +488,12 @@ fn test_propose_upgrade_requires_fresh_owner_proof() {
     let current = f.wasm(1);
     f.register("aegis-vault-v1", &current).unwrap().unwrap();
 
-    // A proof for one hash cannot stage a different hash.
-    let proposed_at = f.env.ledger().timestamp();
+    // A proof for one hash cannot stage a different hash, and proposed_at is
+    // recorded from the ledger timestamp rather than guessed in the signature.
     let proposed = f.wasm(2);
     let different = f.wasm(3);
-    let message = propose_message("aegis-vault-v1", &proposed.bytes, proposed_at);
-    let proof = f.owner.proof(&f.env, &f.fleet, &message);
+    let message = propose_message("aegis-vault-v1", &proposed.bytes);
+    let proof = f.sign(&message);
     let mismatched = f
         .client()
         .try_propose_upgrade(&proof, &f.tag(), &different.hash);
@@ -465,7 +502,84 @@ fn test_propose_upgrade_requires_fresh_owner_proof() {
     f.propose("aegis-vault-v1", &proposed).unwrap().unwrap();
     let proposal = f.client().proposal().unwrap();
     assert_eq!(proposal.wasm_hash, proposed.hash);
-    assert_eq!(proposal.proposed_at, proposed_at);
+    assert_eq!(proposal.proposed_at, START);
     assert!(!proposal.executed);
     assert_eq!(f.client().timelock_secs(), TIMELOCK);
+}
+
+#[test]
+fn test_fleet_replay_and_expiry_rejected() {
+    let f = Fixture::new();
+    let v1 = f.wasm(11);
+    f.register("aegis-vault-v1", &v1).unwrap().unwrap();
+    assert_eq!(f.client().nonce(), 1);
+
+    // Replaying an earlier proof with stale nonce 0 fails with InvalidNonce.
+    let stale_msg = extend_message("aegis-vault-v1", 1_000, 500_000);
+    let expiry = f.env.ledger().sequence() + 50;
+    let stale_proof = f.owner.proof(&f.env, &f.fleet, &stale_msg, 0, expiry);
+    let replay =
+        f.client()
+            .try_extend_executable_ref_ttl(&stale_proof, &f.tag(), &1_000u32, &500_000u32);
+    assert_eq!(contract_error(replay), Some(Error::InvalidNonce));
+    assert_eq!(f.client().nonce(), 1);
+
+    // A valid proof bound to a past expiry_ledger fails with ProofExpired.
+    let valid_nonce_msg = extend_message("aegis-vault-v1", 1_000, 500_000);
+    let expired_ledger = f.env.ledger().sequence();
+    let expiring_proof =
+        f.owner
+            .proof(&f.env, &f.fleet, &valid_nonce_msg, 1, expired_ledger);
+    f.env.ledger().set_sequence_number(expired_ledger + 1);
+    let expired =
+        f.client()
+            .try_extend_executable_ref_ttl(&expiring_proof, &f.tag(), &1_000u32, &500_000u32);
+    assert_eq!(contract_error(expired), Some(Error::ProofExpired));
+    assert_eq!(f.client().nonce(), 1);
+}
+
+#[test]
+fn test_register_over_existing_tag_rejected() {
+    let f = Fixture::new();
+    let v1 = f.wasm(21);
+    let v2 = f.wasm(22);
+    f.register("aegis-vault-v1", &v1).unwrap().unwrap();
+
+    // Once registered, the same tag cannot be overwritten immediately via register_executable.
+    let overwrite = f.register("aegis-vault-v1", &v2);
+    assert_eq!(contract_error(overwrite), Some(Error::TagAlreadyExists));
+    assert_eq!(f.client().executable_ref(&f.tag()), Some(v1.hash.clone()));
+
+    // Rotation still works cleanly through the timelocked propose/execute path.
+    f.propose("aegis-vault-v1", &v2).unwrap().unwrap();
+    f.env.ledger().set_timestamp(START + TIMELOCK);
+    f.execute().unwrap().unwrap();
+    assert_eq!(f.client().executable_ref(&f.tag()), Some(v2.hash));
+}
+
+#[test]
+fn test_deploy_constructor_args_substitution_rejected() {
+    let f = Fixture::new();
+    let v1 = f.wasm(31);
+    f.register("aegis-vault-v1", &v1).unwrap().unwrap();
+
+    let salt = [42u8; 32];
+    let mut signed_args = soroban_sdk::Vec::new(&f.env);
+    signed_args.push_back(50_000_000i128.into_val(&f.env));
+    let mut substituted_args = soroban_sdk::Vec::new(&f.env);
+    substituted_args.push_back(999_999_999i128.into_val(&f.env));
+
+    let msg = deploy_message(&f.env, &salt, &signed_args);
+    let proof = f.sign(&msg);
+    let nonce_before = f.client().nonce();
+    let substituted = f.client().try_deploy_vault(
+        &proof,
+        &BytesN::from_array(&f.env, &salt),
+        &substituted_args,
+    );
+    assert!(
+        substituted.is_err(),
+        "substituting constructor_args must invalidate the deploy_vault proof"
+    );
+    assert_eq!(f.client().nonce(), nonce_before);
 }

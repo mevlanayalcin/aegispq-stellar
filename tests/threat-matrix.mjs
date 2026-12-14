@@ -61,8 +61,8 @@ for (const id of vertical) {
 }
 console.log(`\n${vertical.length} vertical-slice IDs, ${verticalMissing.length} missing`);
 
-if (unique.length !== 18) {
-  console.error(`expected 18 threat-model rows, found ${unique.length}`);
+if (unique.length !== 21) {
+  console.error(`expected 21 threat-model rows, found ${unique.length}`);
   process.exit(1);
 }
 if (missing.length > 0 || verticalMissing.length > 0) process.exit(1);

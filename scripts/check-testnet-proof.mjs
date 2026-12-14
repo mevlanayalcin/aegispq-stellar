@@ -71,8 +71,8 @@ export function verifyOfflineIntegrity() {
   }
 
   assert(
-    Array.isArray(proof.transactions) && proof.transactions.length === 21,
-    `expected 21 transactions, got ${proof.transactions?.length}`,
+    Array.isArray(proof.transactions) && proof.transactions.length === 24,
+    `expected 24 transactions, got ${proof.transactions?.length}`,
   );
   for (const tx of proof.transactions) {
     assert(
@@ -147,8 +147,18 @@ export function verifyOfflineIntegrity() {
   assert(
     proof.invariantsVerified?.verticalSliceOneInvoiceTwoWorkersOneDebit === true &&
       proof.invariantsVerified?.duplicateWorkerBRejectedAlreadyPaid22 === true &&
-      proof.invariantsVerified?.workerBSessionFrozenSameLedger === true,
+      proof.invariantsVerified?.workerBSessionFrozenSameLedger === true &&
+      proof.invariantsVerified?.fleetUpgradeProposedAndExecutedAfterTimelock === true,
     "invariantsVerified assertions failed",
+  );
+
+  const upgrade = proof.evidence?.fleet?.upgrade;
+  assert(
+    upgrade &&
+      typeof upgrade.proposeTxHash === "string" &&
+      typeof upgrade.executeTxHash === "string" &&
+      upgrade.executableRefAfterUpgrade === upgrade.v2UpgradeWasmHash,
+    "fleet upgrade evidence incomplete or inconsistent",
   );
 
   assert(bench.status === "testnet_verified", `unexpected bench.status: ${bench.status}`);
@@ -261,9 +271,43 @@ export async function verifyLiveChain() {
           };
         }
       }
+      // Verify all recorded transactions in proof.json match on-chain status & ledger.
+      const others = info.proof.transactions.filter((t) => t.hash !== workerATxHash);
+      const otherChecks = await Promise.all(
+        others.map(async (t) => {
+          const oRes = await fetchWithTimeout(DEFAULT_RPC_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "getTransaction",
+              params: { hash: t.hash },
+            }),
+          });
+          if (!oRes.ok) return { hash: t.hash, ok: false, err: `HTTP ${oRes.status}` };
+          const oJson = await oRes.json();
+          const r = oJson?.result;
+          if (!r || r.status !== "SUCCESS" || Number(r.ledger) !== t.ledger) {
+            return {
+              hash: t.hash,
+              ok: false,
+              err: `status=${String(r?.status)} ledger=${String(r?.ledger)} expected=${t.ledger}`,
+            };
+          }
+          return { hash: t.hash, ok: true };
+        }),
+      );
+      const mismatch = otherChecks.find((c) => !c.ok);
+      if (mismatch) {
+        return {
+          status: "chain_fail",
+          reason: `RPC batch check failed for TX ${mismatch.hash}: ${mismatch.err}`,
+        };
+      }
       return {
         status: "pass",
-        detail: `live Soroban RPC verified TX ${workerATxHash} == SUCCESS @ ledger ${workerALedger}, vault ${vault}, fee ${workerAFeeStroops}`,
+        detail: `live Soroban RPC verified all ${info.proof.transactions.length} TXs == SUCCESS (settle TX ${workerATxHash} @ ledger ${workerALedger}, vault ${vault}, fee ${workerAFeeStroops})`,
       };
     }
     if (result?.status === "FAILED") {

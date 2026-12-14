@@ -273,6 +273,8 @@ export function signFleetProof(params: {
   contractAddress: string;
   networkPassphrase: string;
   message: Uint8Array;
+  nonce: bigint;
+  expiryLedger: number;
 }): xdr.ScVal {
   const context = domainContext({
     networkId: networkId(params.networkPassphrase),
@@ -295,6 +297,8 @@ export function signFleetProof(params: {
     mlDsaSignature: mlSignature,
     classicalKind: "Ed25519",
     classicalSignature,
+    nonce: params.nonce,
+    expiryLedger: params.expiryLedger,
   });
 }
 

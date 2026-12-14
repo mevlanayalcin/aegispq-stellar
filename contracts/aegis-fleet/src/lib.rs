@@ -64,6 +64,12 @@ pub enum Error {
     UnknownTag = 9,
     /// The requested TTL bounds are not usable.
     InvalidTtl = 10,
+    /// The proof nonce does not match the fleet's expected monotonic nonce.
+    InvalidNonce = 11,
+    /// The proof expiry ledger has passed.
+    ProofExpired = 12,
+    /// This tag is already registered; upgrades must use propose_upgrade / execute_upgrade.
+    TagAlreadyExists = 13,
 }
 
 #[contracttype]
@@ -125,12 +131,15 @@ pub enum ClassicalSignature {
     Secp256r1(BytesN<64>),
 }
 
-/// Owner proof for every fleet operation: both factors, always.
+/// Owner proof for every fleet operation: both factors, bound to a monotonic
+/// fleet nonce and an expiry ledger to prevent replay.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RootProof {
     pub ml_dsa: MlDsaSignature,
     pub classical: ClassicalSignature,
+    pub nonce: u64,
+    pub expiry_ledger: u32,
 }
 
 /// A staged, timelocked upgrade.
@@ -152,6 +161,7 @@ pub enum DataKey {
     TimelockSecs,
     VaultTag,
     Proposal,
+    Nonce,
 }
 
 #[contractevent]
@@ -211,17 +221,24 @@ impl AegisFleet {
             .instance()
             .set(&DataKey::TimelockSecs, &timelock_secs);
         env.storage().instance().set(&DataKey::VaultTag, &vault_tag);
+        env.storage().instance().set(&DataKey::Nonce, &0u64);
         Self::bump_instance(&env);
     }
 
-    /// Register or rotate the wasm hash behind a tag. This is the only way the
-    /// shared executable changes, and it always needs both factors.
+    /// Register the initial wasm hash behind a tag.
+    ///
+    /// Fails with [`Error::TagAlreadyExists`] if the tag already exists so an
+    /// active tag can only be rotated through the timelocked
+    /// `propose_upgrade` -> `execute_upgrade` flow. Always needs both factors.
     pub fn register_executable(
         env: Env,
         proof: RootProof,
         tag: String,
         wasm_hash: BytesN<32>,
     ) -> Result<(), Error> {
+        if env.executable_refs().has(&tag) {
+            return Err(Error::TagAlreadyExists);
+        }
         let mut message = Self::operation_prefix(&env, OP_REGISTER);
         message.append(&tag.to_bytes());
         message.extend_from_array(&wasm_hash.to_array());
@@ -265,21 +282,20 @@ impl AegisFleet {
         Ok(())
     }
 
-    /// Stage an upgrade. Nothing changes yet; the owner has to sign again after
-    /// the timelock.
+    /// Stage an upgrade. Nothing changes yet; the timestamp is recorded on-chain
+    /// and the owner has to sign `execute_upgrade` after the timelock elapses.
     pub fn propose_upgrade(
         env: Env,
         proof: RootProof,
         tag: String,
         wasm_hash: BytesN<32>,
     ) -> Result<(), Error> {
-        let proposed_at = env.ledger().timestamp();
         let mut message = Self::operation_prefix(&env, OP_PROPOSE);
         message.append(&tag.to_bytes());
         message.extend_from_array(&wasm_hash.to_array());
-        message.extend_from_array(&proposed_at.to_be_bytes());
         Self::verify_root(&env, &proof, &message)?;
 
+        let proposed_at = env.ledger().timestamp();
         let timelock: u64 = env
             .storage()
             .instance()
@@ -361,8 +377,10 @@ impl AegisFleet {
         salt: BytesN<32>,
         constructor_args: Vec<Val>,
     ) -> Result<Address, Error> {
+        let args_hash = env.crypto().sha256(&constructor_args.clone().to_xdr(&env));
         let mut message = Self::operation_prefix(&env, OP_DEPLOY);
         message.extend_from_array(&salt.to_array());
+        message.extend_from_array(&args_hash.to_array());
         Self::verify_root(&env, &proof, &message)?;
 
         let tag: String = env
@@ -420,6 +438,10 @@ impl AegisFleet {
         env.executable_refs().get(&tag)
     }
 
+    pub fn nonce(env: Env) -> u64 {
+        env.storage().instance().get(&DataKey::Nonce).unwrap_or(0)
+    }
+
     // --- internals ---
 
     fn operation_prefix(env: &Env, op: u8) -> Bytes {
@@ -441,6 +463,17 @@ impl AegisFleet {
     }
 
     fn verify_root(env: &Env, proof: &RootProof, message: &Bytes) -> Result<(), Error> {
+        if env.ledger().sequence() > proof.expiry_ledger {
+            return Err(Error::ProofExpired);
+        }
+        let expected_nonce: u64 = env.storage().instance().get(&DataKey::Nonce).unwrap_or(0);
+        if proof.nonce != expected_nonce {
+            return Err(Error::InvalidNonce);
+        }
+        let mut full_message = message.clone();
+        full_message.extend_from_array(&proof.nonce.to_be_bytes());
+        full_message.extend_from_array(&proof.expiry_ledger.to_be_bytes());
+
         let level: MlDsaLevel = env
             .storage()
             .instance()
@@ -457,17 +490,17 @@ impl AegisFleet {
             (MlDsaPublicKey::Dsa44(pk), MlDsaSignature::Dsa44(sig))
                 if level == MlDsaLevel::Dsa44 =>
             {
-                env.crypto().ml_dsa_44_verify(pk, message, sig, &context)
+                env.crypto().ml_dsa_44_verify(pk, &full_message, sig, &context)
             }
             (MlDsaPublicKey::Dsa65(pk), MlDsaSignature::Dsa65(sig))
                 if level == MlDsaLevel::Dsa65 =>
             {
-                env.crypto().ml_dsa_65_verify(pk, message, sig, &context)
+                env.crypto().ml_dsa_65_verify(pk, &full_message, sig, &context)
             }
             (MlDsaPublicKey::Dsa87(pk), MlDsaSignature::Dsa87(sig))
                 if level == MlDsaLevel::Dsa87 =>
             {
-                env.crypto().ml_dsa_87_verify(pk, message, sig, &context)
+                env.crypto().ml_dsa_87_verify(pk, &full_message, sig, &context)
             }
             _ => return Err(Error::LevelMismatch),
         }
@@ -479,15 +512,17 @@ impl AegisFleet {
             .ok_or(Error::ClassicalNotConfigured)?;
         match (&classical, &proof.classical) {
             (ClassicalKey::Ed25519(pk), ClassicalSignature::Ed25519(sig)) => {
-                env.crypto().ed25519_verify(pk, message, sig)
+                env.crypto().ed25519_verify(pk, &full_message, sig)
             }
             (ClassicalKey::Secp256r1(pk), ClassicalSignature::Secp256r1(sig)) => {
-                let digest = env.crypto().sha256(message);
+                let digest = env.crypto().sha256(&full_message);
                 env.crypto().secp256r1_verify(pk, &digest, sig)
             }
             (_, ClassicalSignature::None) => return Err(Error::ClassicalSignatureRequired),
             _ => return Err(Error::ClassicalVerifierMismatch),
         }
+        let next_nonce = expected_nonce.checked_add(1).ok_or(Error::InvalidNonce)?;
+        env.storage().instance().set(&DataKey::Nonce, &next_nonce);
         Ok(())
     }
 

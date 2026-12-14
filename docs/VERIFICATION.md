@@ -22,13 +22,13 @@ All contract WASM builds and tests ran with `stellar` installed on `PATH`. On a 
 cargo test --workspace --offline
 ```
 
-Result: 41 tests passed, 0 failed.
+Result: 44 tests passed, 0 failed.
 
 | Crate | Tests |
 |-------|-------|
 | `aegis-vault` | 31 |
 | `aegis-merchant` | 5 |
-| `aegis-fleet` | 5 |
+| `aegis-fleet` | 8 |
 
 The vault suite includes all 18 threat-model tests and the vertical slice:
 `one_invoice_two_workers_one_debit`,
@@ -52,13 +52,13 @@ Result: PASS, 0 warnings.
 node tests/threat-matrix.mjs
 ```
 
-Result: 18 matrix IDs, 0 missing; 6 vertical-slice IDs, 0 missing. The script
+Result: 21 matrix IDs, 0 missing; 6 vertical-slice IDs, 0 missing. The script
 parses `docs/THREAT_MODEL.md` and fails if a named Rust test function is absent.
 
 ## TypeScript tests
 
 ```
-npm test -w @aegispq/sdk    # 5 files, 44 tests
+npm test -w @aegispq/sdk    # 5 files, 45 tests
 npm test -w @aegispq/cli    # 1 file, 10 tests
 npm test -w @aegispq/mcp    # 1 file, 11 tests
 npm test -w @aegispq/web    # 1 file, 5 tests
@@ -121,29 +121,31 @@ Two measurements are provided:
 
 | Scheme / Operation | pk (B) | sig (B) | Host CPU insns | Read (B) | Write (B) | `minResourceFee` (stroops) |
 |--------------------|--------|---------|----------------|----------|-----------|----------------------------|
-| `Ed25519` (worker `settle_invoice`) | 32 | 64 | 3,245,523 | 144 | 4,500 | 137,693 |
-| `Ed25519` (source `deposit_muxed`) | 32 | 64 | 1,257,546 | 144 | 524 | 71,842 |
-| `ML-DSA-44 + Ed25519` (root `set_budget`) | 1,312 | 2,420 | 4,375,578 | 0 | 2,032 | 18,712 |
-| `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,434,653 | 0 | 2,672 | 21,428 |
-| `ML-DSA-87 + Ed25519` (root `set_budget`) | 2,592 | 4,627 | 7,162,340 | 0 | 3,312 | 25,373 |
+| `Ed25519` (worker `settle_invoice`) | 32 | 64 | 3,245,409 | 144 | 4,500 | 138,486 |
+| `Ed25519` (source `deposit_muxed`) | 32 | 64 | 1,262,196 | 144 | 524 | 72,244 |
+| `ML-DSA-44 + Ed25519` (root `set_budget`) | 1,312 | 2,420 | 4,375,578 | 0 | 2,032 | 18,714 |
+| `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,435,225 | 0 | 2,672 | 21,430 |
+| `ML-DSA-87 + Ed25519` (root `set_budget`) | 2,592 | 4,627 | 7,162,912 | 0 | 3,312 | 25,375 |
 
 No host number is estimated; every host row comes directly from live `simulateTransaction` on `https://soroban-testnet.stellar.org`.
 
 ## Testnet status (Live Verified — Protocol 30)
 
-Executed via `node scripts/testnet_prove.mjs` against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, ledgers `6251655–6251675`). Committed `evidence/testnet/proof.json` and `evidence/testnet/benchmark.json` are unmodified byte-for-byte generator output; `simulation.error` strings are stored verbatim (Protocol 30 returns single-line `"HostError: Error(Contract, #22)"` / `"HostError: Error(Contract, #15)"` without diagnostic event trailers, while `--self-check` also validates multi-line parsing).
+Executed via `node scripts/testnet_prove.mjs` against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, ledgers `6251889–6251914`, `24` transactions). Committed `evidence/testnet/proof.json` and `evidence/testnet/benchmark.json` are unmodified byte-for-byte generator output; `simulation.error` strings are stored verbatim (Protocol 30 returns single-line `"HostError: Error(Contract, #22)"` / `"HostError: Error(Contract, #15)"` / `"HostError: Error(Contract, #6)"` without diagnostic event trailers, while `--self-check` also validates multi-line parsing).
 
-- `aegis-fleet`: `CAHANQELPRTDIBEKCM2BS4DIFG2I5KHF37I6UBRKSEW2WVORD63M3JL6`
-- `aegis-merchant`: `CDUZ43FLNKYXXJYJLNCSKZA2BZVIRK5FD44YH77QEKJS2BYEXGL3XR64`
-- `aegis-vault-v1` (CAP-85 `ExternalRef`): `CBE4E2KXLYMI7Y62EEXT2BDRG3TTTGTAHGSQMZHUME6PJ7GKLHGMSTUU`
-- `aegis-vault-v2` (CAP-85 `Pinned` opt-out): `CDS54I47M25S73WHMONJLZTNPXR3JUWCRDWTOK2RPQQCDAMYCZ5TKC4W`
-- Worker A `settle_invoice #1`: `12e6f6f039ff864b6b6d0c850cbe1e454b04bceda12be230e443745f62735846` (`SUCCESS`, ledger `6251667`, `feeCharged` `415,205` stroops vs simulated `minResourceFee` `479,630` stroops; under Soroban Protocol 20+ fee refund rules, unused simulated write/rent budget is refunded at ledger close so final `feeCharged` is lower than `minResourceFee`)
+- `aegis-fleet`: `CDMSA3WFCFT6RASDT4AIOR3VXZWYBDEEEZFL7SGZ5U2TEDG64K6HPT73`
+- `aegis-merchant`: `CA3NIE4QINEHUC7GKBIQTBJK5SCCYAMGZNLKTMXY5Q3BYGUUHQJOPBHS`
+- `aegis-vault-v1` (CAP-85 `ExternalRef`): `CCOP2NJKCCWOI737QR4JZIQJMELPZVSKF2CJMXVLYNFTDCUBERG6X55A`
+- `aegis-vault-v2` (CAP-85 `Pinned` opt-out): `CAIZSX5P3PLGC4URWN63FHF7EDAFESIGOLW5DOMTWO42TIVI46XLDLIS`
+- Worker A `settle_invoice #1`: `37e3a94d10ed291a95f1c505d8d2a8ab680e76580bbadbc54ab5a6420e64658a` (`SUCCESS`, ledger `6251901`, `feeCharged` `417,302` stroops vs simulated `minResourceFee` `482,041` stroops; under Soroban Protocol 20+ fee refund rules, unused simulated write/rent budget is refunded at ledger close so final `feeCharged` is lower than `minResourceFee`)
 - Worker B duplicate `settle_invoice #1` (pre-freeze): `HostError: Error(Contract, #22)` (`AlreadyPaid`), `vault.spent` unchanged at `10000000`
-- CAP-84 `deposit_muxed` `W...(id=42)`: `b504451b1b6f0802599423e368ae107573acd72596333a2fd024a3557a3a993d` (ledger `6251668`)
-- Root `approve_invoice #3` (unpaid target): `795b4a78256c406d0600dae5bd1d3ff04970f7e82ce53b25f9749f54ee4fbeeb` (ledger `6251669`)
-- Emergency `freeze_session`: `f4001752a593c937ee6a8b009e90bb72d673275a6e0721e7af5940542f00d52c` (`lastModifiedLedgerSeq == 6251670`), followed by post-freeze Worker B rejection on unpaid invoice #3: `HostError: Error(Contract, #15)` (`SessionFrozen`)
-- CAP-85 `extend_executable_ref_ttl`: `034aa3aca0b03cd15369438435516586efef6779a3057b3678623a65e5b585fb` (`liveUntilLedgerSeq` `6372619` -> `6382620`, ledger `6251671`)
-- CAP-85 `detach_to_pinned_wasm`: `4e667f77221e7bb3b8064ec55769290d15886afc4ffe55641175d8ee1a88f312` (`Attached` -> `Pinned`, ledger `6251672`)
+- CAP-84 `deposit_muxed` `W...(id=42)`: `ebd27e86183e0516c4a62960379734fbe946da2fba9c1246fbdfad87789c0dd9` (ledger `6251902`)
+- Root `approve_invoice #3` (unpaid target): `e072044f713aa1db4a0285f0430f4306835f302e255bf3efc8ec8e4284e66974` (ledger `6251903`)
+- Emergency `freeze_session`: `cfc384674b4679f4337c00afa9f2db0d2e7a4dd5cb205b61ce5f7316a78ae510` (`lastModifiedLedgerSeq == 6251904`), followed by post-freeze Worker B rejection on unpaid invoice #3: `HostError: Error(Contract, #15)` (`SessionFrozen`)
+- CAP-85 `extend_executable_ref_ttl`: `a312f1d2331ee7f7989e396124239445310e638f06acb0f1e22fbe29a07b955c` (`liveUntilLedgerSeq` `6372853` -> `6382854`, ledger `6251905`)
+- CAP-85 `detach_to_pinned_wasm`: `91ad325eea3ac744a4888ce86fbee13ec13c95b51431a55f644bf5692b557570` (`Attached` -> `Pinned`, ledger `6251906`)
+- CAP-85 `propose_upgrade` (`aegis-vault-v1` -> `c9681981...bff904`): `78e7c42613f63d04d48ec1fcc2d85d0e4bd3970537a38f95275c0ffce1868da9` (ledger `6251911`, early `execute_upgrade` rejected `HostError: Error(Contract, #6)` `TimelockNotElapsed`)
+- CAP-85 `execute_upgrade` (after 5s timelock): `c7b4ee3bd9b9ce35ac81c07a3ae387688b6614932ec443dbcccc311d7c07c745` (ledger `6251914`; `vault1` updated to `c9681981...`, `vault2` stayed `Pinned`)
 
 Operators can re-run or extend with their own funded key via `scripts/testnet_prove.mjs` or the CLI:
 
@@ -166,3 +168,4 @@ aegispq receipt --merchant C... --vault C... --invoice 1 --state state.json
 - **Browser mirror.** `apps/web` runs the same `@aegispq/sdk` policy evaluator locally, while the Soroban contract re-checks every condition on-chain.
 - **Protocol 30 dependency.** Contracts pin `soroban-sdk = "=30.0.0"`; the wasm build requires `stellar-cli >= 30.0.0`.
 - **Receipts belong to `settle_invoice`.** A malicious merchant could refuse to record a receipt, and direct SAC `transfer` invocations via root or CAP-71 `__check_auth` mark the invoice `Paid` inside `aegis-vault` without invoking `aegis-merchant::record_receipt` or emitting `InvoiceSettled`. Recovery assumes settlement went through `settle_invoice`.
+- **Dependency security triage (`npm audit`).** `npm audit --omit=dev` reports **0** production vulnerabilities. The 7 advisories reported during `npm install` (`vitest`, `@vitest/mocker`, `tinypool`, `vite`, `vite-node`, `esbuild`, `tsx`) belong exclusively to dev/test tooling and are never shipped in built contract/SDK runtime bundles.

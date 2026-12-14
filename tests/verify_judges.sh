@@ -52,11 +52,11 @@ run_cargo_tests() {
   cargo test --workspace --offline
 }
 if run_cargo_tests >"$LOG_DIR/cargo-test" 2>&1; then
-  rust_total=$(node -e 'const fs=require("fs");const s=fs.readFileSync(process.argv[1],"utf8");let sum=0;for(const m of s.matchAll(/test result: ok\. (\d+) passed; 0 failed;/g))sum+=Number(m[1]);if(sum<41||/test result: FAILED/.test(s))process.exit(1);console.log(sum);' "$LOG_DIR/cargo-test" 2>/dev/null)
+  rust_total=$(node -e 'const fs=require("fs");const s=fs.readFileSync(process.argv[1],"utf8");let sum=0;for(const m of s.matchAll(/test result: ok\. (\d+) passed; 0 failed;/g))sum+=Number(m[1]);if(sum<44||/test result: FAILED/.test(s))process.exit(1);console.log(sum);' "$LOG_DIR/cargo-test" 2>/dev/null)
   if [ -n "${rust_total:-}" ]; then
     record "contract tests ($rust_total passed)" "PASS" "cargo test --workspace --offline"
   else
-    record "contract tests (expected >=41 passed)" "FAIL" "count mismatch"
+    record "contract tests (expected >=44 passed)" "FAIL" "count mismatch"
     tail -30 "$LOG_DIR/cargo-test" >&2
   fi
 else
@@ -64,7 +64,7 @@ else
   tail -30 "$LOG_DIR/cargo-test" >&2
 fi
 run "contract clippy (deny warnings)" clippy cargo clippy --workspace --all-targets --offline -- -D warnings
-run "threat matrix 18/18 + vertical slice IDs" matrix node tests/threat-matrix.mjs
+run "threat matrix 21/21 + vertical slice IDs" matrix node tests/threat-matrix.mjs
 run "SDK tests" sdk-test npm test -w @aegispq/sdk
 run "CLI tests" cli-test npm test -w @aegispq/cli
 run "MCP tests" mcp-test npm test -w @aegispq/mcp
