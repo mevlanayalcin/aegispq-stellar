@@ -214,7 +214,8 @@ impl Fixture {
     fn sign(&self, payload: &[u8]) -> RootProof {
         let nonce = self.client().nonce();
         let expiry = self.env.ledger().sequence() + 100;
-        self.owner.proof(&self.env, &self.fleet, payload, nonce, expiry)
+        self.owner
+            .proof(&self.env, &self.fleet, payload, nonce, expiry)
     }
 
     fn register(&self, tag: &str, hash: &Wasm) -> TryOut {
@@ -305,9 +306,7 @@ fn test_register_and_rotate_requires_both_factors() {
     // ML-DSA alone is refused before anything is written.
     let message = register_message("aegis-vault-v1", &hash.bytes);
     let expiry = f.env.ledger().sequence() + 100;
-    let ml_only = f
-        .owner
-        .ml_only_proof(&f.env, &f.fleet, &message, 0, expiry);
+    let ml_only = f.owner.ml_only_proof(&f.env, &f.fleet, &message, 0, expiry);
     let refused = f
         .client()
         .try_register_executable(&ml_only, &f.tag(), &hash.hash);
@@ -333,7 +332,10 @@ fn test_register_and_rotate_requires_both_factors() {
         &String::from_str(&f.env, "other-tag"),
         &new_hash.hash,
     );
-    assert!(replay.is_err(), "a proof for another hash must not register");
+    assert!(
+        replay.is_err(),
+        "a proof for another hash must not register"
+    );
     assert_eq!(f.client().executable_ref(&f.tag()), Some(hash.hash.clone()));
 }
 
@@ -383,11 +385,9 @@ fn test_forced_upgrade_rejected() {
     // A proof over a different salt is not a proof for this deployment.
     let unproven_message = deploy_message(&f.env, &[9u8; 32], &args);
     let wrong = f.sign(&unproven_message);
-    let refused = f.client().try_deploy_vault(
-        &wrong,
-        &BytesN::from_array(&f.env, &unproven_salt),
-        &args,
-    );
+    let refused =
+        f.client()
+            .try_deploy_vault(&wrong, &BytesN::from_array(&f.env, &unproven_salt), &args);
     assert!(refused.is_err(), "a deploy must carry the owner's proof");
 }
 
@@ -527,9 +527,9 @@ fn test_fleet_replay_and_expiry_rejected() {
     // A valid proof bound to a past expiry_ledger fails with ProofExpired.
     let valid_nonce_msg = extend_message("aegis-vault-v1", 1_000, 500_000);
     let expired_ledger = f.env.ledger().sequence();
-    let expiring_proof =
-        f.owner
-            .proof(&f.env, &f.fleet, &valid_nonce_msg, 1, expired_ledger);
+    let expiring_proof = f
+        .owner
+        .proof(&f.env, &f.fleet, &valid_nonce_msg, 1, expired_ledger);
     f.env.ledger().set_sequence_number(expired_ledger + 1);
     let expired =
         f.client()

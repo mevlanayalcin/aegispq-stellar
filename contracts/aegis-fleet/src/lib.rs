@@ -490,17 +490,20 @@ impl AegisFleet {
             (MlDsaPublicKey::Dsa44(pk), MlDsaSignature::Dsa44(sig))
                 if level == MlDsaLevel::Dsa44 =>
             {
-                env.crypto().ml_dsa_44_verify(pk, &full_message, sig, &context)
+                env.crypto()
+                    .ml_dsa_44_verify(pk, &full_message, sig, &context)
             }
             (MlDsaPublicKey::Dsa65(pk), MlDsaSignature::Dsa65(sig))
                 if level == MlDsaLevel::Dsa65 =>
             {
-                env.crypto().ml_dsa_65_verify(pk, &full_message, sig, &context)
+                env.crypto()
+                    .ml_dsa_65_verify(pk, &full_message, sig, &context)
             }
             (MlDsaPublicKey::Dsa87(pk), MlDsaSignature::Dsa87(sig))
                 if level == MlDsaLevel::Dsa87 =>
             {
-                env.crypto().ml_dsa_87_verify(pk, &full_message, sig, &context)
+                env.crypto()
+                    .ml_dsa_87_verify(pk, &full_message, sig, &context)
             }
             _ => return Err(Error::LevelMismatch),
         }
