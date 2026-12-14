@@ -42,7 +42,7 @@ It is enforced in the contract, not in a server:
 | `benches/protocol30-bench.mjs` | Ed25519 vs ML-DSA-44/65/87 authorization sizes and timings; host cost only from a real RPC simulation |
 | `tests/verify_judges.sh` | PASS/FAIL/SKIPPED matrix for reviewers |
 | `scripts/demo.sh` | one-command offline demo |
-
+| `scripts/testnet_prove.mjs` | live Stellar Testnet Protocol 30 deploy, settlement proof and RPC host benchmark |
 | `evidence/testnet/proof.json` | Verified live Stellar Testnet (Protocol 30) deployment, settlement, duplicate rejection, CAP-84/CAP-85 TXs |
 | Live Dashboard | [https://mevlanayalcin.github.io/aegispq-stellar/](https://mevlanayalcin.github.io/aegispq-stellar/) |
 
