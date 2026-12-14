@@ -43,8 +43,71 @@
     }
   ],
   "host": {
-    "status": "not-attempted",
-    "reason": "set AEGISPQ_BENCH_RPC, AEGISPQ_BENCH_SOURCE and AEGISPQ_BENCH_VAULT to measure the host cost of a deployed vault"
+    "status": "testnet_verified",
+    "network": "testnet",
+    "generatedAt": "2026-12-14T20:18:18.651Z",
+    "rows": [
+      {
+        "label": "Ed25519 (worker settle_invoice)",
+        "operation": "settle_invoice",
+        "pkBytes": 32,
+        "sigBytes": 64,
+        "hostCpuInstructions": 3245981,
+        "readBytes": 144,
+        "writeBytes": 4500,
+        "feeStroops": "136212",
+        "clientSignMs": 0.2829340000025695,
+        "clientVerifyMs": 1.2062839999998687
+      },
+      {
+        "label": "Ed25519 (source deposit_muxed)",
+        "operation": "deposit_muxed",
+        "pkBytes": 32,
+        "sigBytes": 64,
+        "hostCpuInstructions": 1256826,
+        "readBytes": 144,
+        "writeBytes": 524,
+        "feeStroops": "71092",
+        "clientSignMs": 0.2829340000025695,
+        "clientVerifyMs": 1.2062839999998687
+      },
+      {
+        "label": "ML-DSA-44 + Ed25519 (root set_budget)",
+        "operation": "set_budget",
+        "pkBytes": 1312,
+        "sigBytes": 2420,
+        "hostCpuInstructions": 4375559,
+        "readBytes": 0,
+        "writeBytes": 2032,
+        "feeStroops": "18711",
+        "clientSignMs": 1.8512350000019069,
+        "clientVerifyMs": 0.8667215000023134
+      },
+      {
+        "label": "ML-DSA-65 + Ed25519 (root set_budget)",
+        "operation": "set_budget",
+        "pkBytes": 1952,
+        "sigBytes": 3309,
+        "hostCpuInstructions": 5435206,
+        "readBytes": 0,
+        "writeBytes": 2672,
+        "feeStroops": "21427",
+        "clientSignMs": 1.4325564999962808,
+        "clientVerifyMs": 0.9623204999952577
+      },
+      {
+        "label": "ML-DSA-87 + Ed25519 (root set_budget)",
+        "operation": "set_budget",
+        "pkBytes": 2592,
+        "sigBytes": 4627,
+        "hostCpuInstructions": 7162893,
+        "readBytes": 0,
+        "writeBytes": 3312,
+        "feeStroops": "25372",
+        "clientSignMs": 1.5882254999960423,
+        "clientVerifyMs": 0.5612750000000233
+      }
+    ]
   },
   "notes": [
     "authEntryBytes is the exact XDR length produced by @aegispq/sdk for this repository's vault call.",

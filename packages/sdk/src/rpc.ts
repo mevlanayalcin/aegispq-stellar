@@ -115,7 +115,7 @@ export class SorobanClient {
   ): Promise<SubmissionResult> {
     const account = await this.server.getAccount(this.source.publicKey());
     const built = new TransactionBuilder(account, {
-      fee: "1000000",
+      fee: "10000",
       networkPassphrase: this.config.passphrase,
     })
       .addOperation(invokeOperation(call, auth))

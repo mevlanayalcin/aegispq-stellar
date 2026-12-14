@@ -1,52 +1,74 @@
 {
   "status": "testnet_verified",
   "network": "testnet",
-  "generatedAt": "2026-12-14T20:01:03.639Z",
-  "protocolVersion": 30,
+  "generatedAt": "2026-12-14T20:18:18.651Z",
+  "iterations": 10,
   "rows": [
     {
-      "label": "Ed25519 (account auth)",
+      "label": "Ed25519 (worker settle_invoice)",
+      "operation": "settle_invoice",
       "pkBytes": 32,
       "sigBytes": 64,
-      "hostCpuInstructions": 3252928,
+      "hostCpuInstructions": 3245981,
       "readBytes": 144,
       "writeBytes": 4500,
-      "feeStroops": "135665",
-      "clientSignMs": 0.265,
-      "clientVerifyMs": 1.115
+      "feeStroops": "136212",
+      "clientSignMs": 0.2829340000025695,
+      "clientVerifyMs": 1.2062839999998687
     },
     {
-      "label": "ML-DSA-44 + Ed25519",
+      "label": "Ed25519 (source deposit_muxed)",
+      "operation": "deposit_muxed",
+      "pkBytes": 32,
+      "sigBytes": 64,
+      "hostCpuInstructions": 1256826,
+      "readBytes": 144,
+      "writeBytes": 524,
+      "feeStroops": "71092",
+      "clientSignMs": 0.2829340000025695,
+      "clientVerifyMs": 1.2062839999998687
+    },
+    {
+      "label": "ML-DSA-44 + Ed25519 (root set_budget)",
+      "operation": "set_budget",
       "pkBytes": 1312,
       "sigBytes": 2420,
       "hostCpuInstructions": 4375559,
       "readBytes": 0,
       "writeBytes": 2032,
-      "feeStroops": "18681",
-      "clientSignMs": 1.234,
-      "clientVerifyMs": 0.643
+      "feeStroops": "18711",
+      "clientSignMs": 1.8512350000019069,
+      "clientVerifyMs": 0.8667215000023134
     },
     {
-      "label": "ML-DSA-65 + Ed25519",
+      "label": "ML-DSA-65 + Ed25519 (root set_budget)",
+      "operation": "set_budget",
       "pkBytes": 1952,
       "sigBytes": 3309,
-      "hostCpuInstructions": 5434634,
+      "hostCpuInstructions": 5435206,
       "readBytes": 0,
       "writeBytes": 2672,
-      "feeStroops": "21397",
-      "clientSignMs": 0.792,
-      "clientVerifyMs": 0.591
+      "feeStroops": "21427",
+      "clientSignMs": 1.4325564999962808,
+      "clientVerifyMs": 0.9623204999952577
     },
     {
-      "label": "ML-DSA-87 + Ed25519",
+      "label": "ML-DSA-87 + Ed25519 (root set_budget)",
+      "operation": "set_budget",
       "pkBytes": 2592,
       "sigBytes": 4627,
-      "hostCpuInstructions": 7162321,
+      "hostCpuInstructions": 7162893,
       "readBytes": 0,
       "writeBytes": 3312,
-      "feeStroops": "25342",
-      "clientSignMs": 1.783,
-      "clientVerifyMs": 0.703
+      "feeStroops": "25372",
+      "clientSignMs": 1.5882254999960423,
+      "clientVerifyMs": 0.5612750000000233
     }
+  ],
+  "notes": [
+    "Host CPU instructions, read bytes, write bytes and feeStroops are from real Soroban Testnet RPC simulateTransaction calls (minResourceFee, excluding inclusion fee).",
+    "Ed25519 rows report both worker settle_invoice (account auth + token SAC transfer + merchant record_receipt) and source deposit_muxed (single persistent entry write) so writes are never compared blindly across dissimilar operations.",
+    "ML-DSA rows simulate the owner set_budget(60000000) call with ML-DSA + Ed25519 root __check_auth authorization on each deployed vault.",
+    "Client sign/verify medians use 10 iterations: Ed25519 keypair sign/verify and ML-DSA root authorization entry signing plus FIPS 204 verification via @aegispq/sdk."
   ]
 }

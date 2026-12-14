@@ -1,58 +1,67 @@
 #!/usr/bin/env node
 /**
- * End-to-end Testnet proof for AegisPQ on Stellar Protocol 30.
+ * AegisPQ Testnet proof run.
  *
- * This script is the only producer of the two documents the web app renders:
+ * This script performs the complete Testnet evidence sequence against the
+ * Soroban Testnet RPC and records only real chain observations:
  *
- *   evidence/testnet/proof.json      (and its copy under apps/web/public/data)
- *   evidence/testnet/benchmark.json  (and its copy under apps/web/public/data)
+ *   1. Protocol 30 check via JSON-RPC `getVersionInfo`
+ *   2. Upload the vault, merchant and fleet WASM binaries
+ *   3. Deploy aegis-merchant and aegis-fleet
+ *   4. Register `aegis-vault-v1` as a CAP-85 executable reference
+ *   5. Deploy vault v1 and v2 from the fleet ExternalRef
+ *   6. Fund vault v1 through the native XLM SAC
+ *   7. Approve invoice 1, register sessions for worker A and B
+ *   8. Worker A settles invoice 1; worker B retries and is rejected
+ *      on-chain simulation with Error(Contract, #22) (AlreadyPaid)
+ *   9. CAP-84 muxed deposit route to `<vault, 42>`
+ *  10. Same-ledger session freeze for worker B
+ *  11. Fleet executable-reference TTL extension and vault v2 opt-out
+ *      detach to a pinned WASM hash
+ *  12. Protocol 30 host cost simulations and client sign/verify timings
  *
- * Every value in those documents comes from a real Testnet transaction, a real
- * Soroban RPC simulation, or a measured client-side signature. There is no
- * fixture path and no synthesized hash: if a step fails, the script stops and
- * writes nothing.
+ * Evidence written by this script:
+ *   evidence/testnet/proof.json
+ *   apps/web/public/data/proof.json
+ *   evidence/testnet/benchmark.json
+ *   apps/web/public/data/benchmark.json
+ *   benches/results.json (host block updated)
  *
- * What it proves in one run:
- *   1. Three WASMs upload, and the on-chain hash equals SHA-256 of the file.
- *   2. A fleet deploys a merchant and four vaults from a CAP-85 ExternalRef tag.
- *   3. "One invoice, two workers, one debit": worker A settles, worker B's
- *      retry is refused with `AlreadyPaid (22)` and changes neither `spent`
- *      nor the merchant balance.
- *   4. CAP-84 muxed deposits route to `<vault, 42>` while `<vault, 0>` stays 0.
- *   5. An owner freeze is visible to the next read (same-ledger state).
- *   6. A vault detaches from the fleet tag and pins to the exact wasm hash.
- *   7. Host CPU instructions, ledger bytes and resource fees for Ed25519 and
- *      ML-DSA-44/65/87 are measured through `simulateTransaction`.
+ * Secrets stay in memory only. Secret keys are never written to disk, logged,
+ * or included in the evidence documents.
  *
  * Usage:
- *   STELLAR_SOURCE_SECRET=S... node scripts/testnet_prove.mjs
+ *   node scripts/testnet_prove.mjs                 # full Testnet proof run
+ *   node scripts/testnet_prove.mjs --self-check    # offline SDK/XDR self-check
  *
- * If `STELLAR_SOURCE_SECRET` is unset the script asks the Stellar CLI:
- *   stellar keys secret aegispq-personal
- *
- * Environment:
- *   AEGISPQ_RPC_URL            override the Soroban RPC endpoint
- *   STELLAR_SOURCE_SECRET      funded Testnet account secret (never written)
- *   AEGISPQ_BENCH_ITERATIONS   client timing iterations (default 10)
- *
- * Secrets stay in memory or in the operator's CLI; no secret, seed or private
- * key is ever written to a JSON document or a log line.
+ * Optional environment:
+ *   AEGISPQ_RPC_URL       override the Testnet Soroban RPC URL
+ *   STELLAR_SOURCE_SECRET funded source account secret (otherwise resolved
+ *                         with `stellar keys secret aegispq-personal`)
+ *   STELLAR_BIN           override the `stellar` CLI binary path
  */
 
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
-
 import {
   Address,
   Asset,
   Keypair,
   Networks,
   Operation,
+  StrKey,
   TransactionBuilder,
+  authorizeEntry,
   rpc,
   scValToNative,
   xdr,
@@ -60,23 +69,19 @@ import {
 import {
   MlDsaSizes,
   SorobanClient,
-  VaultError,
   addressArg,
   approveCall,
-  asBigInt,
   authMessage,
-  authorizationPayload,
   classicalKey,
   decodeReceipt,
-  decodeSettlement,
   decodeSessionView,
+  decodeSettlement,
   decodeVaultState,
-  depositMuxedCall,
   deployVaultMessage,
+  depositMuxedCall,
   domainContext,
   encodeMuxedContract,
   extendExecutableRefMessage,
-  enumVariant,
   freezeSessionCall,
   fromHex,
   getSessionCall,
@@ -93,6 +98,7 @@ import {
   registerExecutableMessage,
   registerSessionCall,
   settleCall,
+  sign as signMlDsa,
   signAccountAuthorization,
   signFleetProof,
   signRootAuthorization,
@@ -101,60 +107,162 @@ import {
   u32Arg,
   u64Arg,
   vecArg,
-  verify,
+  verify as verifyMlDsa,
 } from "@aegispq/sdk";
 
-const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const WASM_DIR = resolve(ROOT, "target/wasm32v1-none/release");
-const RPC_URL =
-  process.env.AEGISPQ_RPC_URL ?? "https://soroban-testnet.stellar.org";
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const rpcUrl = process.env.AEGISPQ_RPC_URL ?? "https://soroban-testnet.stellar.org";
 const NETWORK_PASSPHRASE = Networks.TESTNET;
-const PROTOCOL_VERSION = 30;
-const BENCH_ITERATIONS = Number(process.env.AEGISPQ_BENCH_ITERATIONS ?? 10);
-const TAG = "aegis-vault-v1";
-const VAULT_WASM_ROLE = "aegis-vault";
-
-const PROOF_PATH = resolve(ROOT, "evidence/testnet/proof.json");
-const WEB_PROOF_PATH = resolve(ROOT, "apps/web/public/data/proof.json");
-const BENCH_PATH = resolve(ROOT, "evidence/testnet/benchmark.json");
-const WEB_BENCH_PATH = resolve(ROOT, "apps/web/public/data/benchmark.json");
-const LOCAL_BENCH_PATH = resolve(ROOT, "benches/results.json");
-
-const server = new rpc.Server(RPC_URL, { allowHttp: RPC_URL.startsWith("http://") });
-const config = networkConfig("testnet", RPC_URL);
-
-/** Every submitted transaction, in order, for the evidence document. */
+let server;
 const transactions = [];
 
-function assert(condition, message) {
-  if (!condition) throw new Error(message);
+const BASE_FEE = "10000";
+const INSTALL_WASM_DIR = "target/wasm32v1-none/release";
+const TAG = "aegis-vault-v1";
+const BENCH_ITERATIONS = 10;
+const EXPLORER_TX = "https://stellar.expert/explorer/testnet/tx/";
+
+function sanitizeRpcOrigin(value) {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return "invalid-rpc-origin";
+  }
 }
+
+const publicRpcOrigin = sanitizeRpcOrigin(rpcUrl);
+
+function redactRpcUrl(message, raw = rpcUrl, origin = publicRpcOrigin) {
+  let text = String(message);
+  if (raw) text = text.split(raw).join(origin);
+  return text.replace(/(https?:\/\/)[^/@\s]+@/g, "$1[redacted]@");
+}
+
+let source;
+let sdkClient;
+let sourceSigners;
+let cosigner;
+let root65;
+let root65Key;
+let root44;
+let root87;
+let fleetId;
+let xlmSac;
 
 function sleep(ms) {
-  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+  return new Promise((resolveSleep) => {
+    setTimeout(resolveSleep, ms);
+  });
 }
 
-function hashHex(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
+function assert(condition, message) {
+  if (!condition) throw new Error(`assertion failed: ${message}`);
 }
 
-function bytesArg(value) {
-  return xdr.ScVal.scvBytes(new Uint8Array(value));
+function assertBigInt(actual, expected, label) {
+  if (BigInt(actual) !== BigInt(expected)) {
+    throw new Error(
+      `assertion failed: ${label}: expected ${expected.toString()}, got ${actual?.toString?.() ?? String(actual)}`,
+    );
+  }
 }
 
-function scValToBytes(scval) {
-  const value = scValToNative(scval);
-  if (value instanceof Uint8Array) return new Uint8Array(value);
-  if (Buffer.isBuffer(value)) return new Uint8Array(value);
-  throw new Error(`expected a bytes ScVal, got ${String(value)}`);
+function assertString(actual, expected, label) {
+  if (actual !== expected) {
+    throw new Error(`assertion failed: ${label}: expected ${expected}, got ${actual}`);
+  }
 }
 
-function explorerTransaction(hash) {
-  return `https://stellar.expert/explorer/testnet/tx/${hash}`;
+function nonNegativeInteger(value, label) {
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    !Number.isSafeInteger(value) ||
+    value < 0
+  ) {
+    throw new Error(`${label} must be a finite non-negative integer, got ${String(value)}`);
+  }
+  return value;
 }
 
-function explorerContract(contractId) {
-  return `https://stellar.expert/explorer/testnet/contract/${contractId}`;
+function nonNegativeFiniteNumber(value, label) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`${label} must be a finite non-negative number, got ${String(value)}`);
+  }
+  return value;
+}
+
+function numericString(value, label) {
+  const text = typeof value === "string" ? value : String(value);
+  if (!/^\d+$/.test(text)) {
+    throw new Error(`${label} must be a non-negative numeric string, got ${text}`);
+  }
+  return text;
+}
+
+function extractFeeCharged(resultXdr) {
+  if (!resultXdr || resultXdr.feeCharged === undefined || resultXdr.feeCharged === null) {
+    throw new Error("transaction result is missing resultXdr.feeCharged");
+  }
+  const raw = resultXdr.feeCharged;
+  if (typeof raw !== "bigint" && typeof raw !== "number") {
+    throw new Error(`resultXdr.feeCharged must be numeric, got ${typeof raw}`);
+  }
+  return numericString(raw.toString(), "resultXdr.feeCharged");
+}
+
+function assertTxHash(hash, label) {
+  if (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)) {
+    throw new Error(`${label}: invalid transaction hash ${String(hash)}`);
+  }
+  return hash;
+}
+
+function leadingContractErrorCode(errorText) {
+  const firstLine = String(errorText).split(/\r?\n/, 1)[0].trim();
+  const match = /^HostError:\s*Error\(Contract,\s*#(\d+)\)/.exec(firstLine);
+  return match ? Number(match[1]) : null;
+}
+
+function assertLeadingContractError(errorText, expectedCode, expectedName, label) {
+  const firstLine = String(errorText).split(/\r?\n/, 1)[0].trim();
+  const code = leadingContractErrorCode(errorText);
+  if (code !== expectedCode) {
+    throw new Error(
+      `${label}: expected leading "HostError: Error(Contract, #${expectedCode})" (${expectedName}), got "${firstLine}"`,
+    );
+  }
+  return code;
+}
+
+async function readStateArchivalSettings() {
+  // LedgerKey.configSetting(configSettingStateArchival) is the network config
+  // entry carrying maxEntryTtl (XDR: StateArchivalSettings.maxEntryTtl).
+  const key = xdr.LedgerKey.configSetting(
+    new xdr.LedgerKeyConfigSetting({
+      configSettingId: xdr.ConfigSettingId.configSettingStateArchival,
+    }),
+  );
+  const response = await server.getLedgerEntries(key);
+  const entry = response.entries[0];
+  if (!entry || !entry.val || entry.val.type !== "configSetting") {
+    throw new Error("could not read state archival settings from Testnet RPC");
+  }
+  const config = entry.val.configSetting;
+  if (!config || config.type !== "configSettingStateArchival") {
+    throw new Error("RPC config setting is not stateArchivalSettings");
+  }
+  const settings = config.stateArchivalSettings;
+  return {
+    maxEntryTtl: nonNegativeInteger(
+      settings.maxEntryTtl,
+      "stateArchival.maxEntryTtl",
+    ),
+    minPersistentTtl: nonNegativeInteger(
+      settings.minPersistentTtl,
+      "stateArchival.minPersistentTtl",
+    ),
+  };
 }
 
 function median(values) {
@@ -165,57 +273,37 @@ function median(values) {
     : sorted[middle];
 }
 
-function timeSync(fn, iterations = BENCH_ITERATIONS) {
-  const samples = [];
-  for (let i = 0; i < iterations; i += 1) {
-    const started = performance.now();
-    fn();
-    samples.push(performance.now() - started);
+function resolveStellarBinary() {
+  if (process.env.STELLAR_BIN) return process.env.STELLAR_BIN;
+  const dirs = (process.env.PATH ?? "").split(":");
+  for (const dir of dirs) {
+    if (!dir) continue;
+    const candidate = join(dir, "stellar");
+    if (existsSync(candidate)) return candidate;
   }
-  return median(samples);
+  throw new Error(
+    "stellar CLI not found on PATH; set STELLAR_BIN or STELLAR_SOURCE_SECRET",
+  );
 }
 
-async function timeAsync(fn, iterations = BENCH_ITERATIONS) {
-  const samples = [];
-  for (let i = 0; i < iterations; i += 1) {
-    const started = performance.now();
-    await fn();
-    samples.push(performance.now() - started);
+function loadSourceKeypair() {
+  const fromEnv = process.env.STELLAR_SOURCE_SECRET;
+  if (fromEnv && fromEnv.trim() !== "") {
+    return Keypair.fromSecret(fromEnv.trim());
   }
-  return median(samples);
-}
-
-function writeJson(path, document) {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(document, null, 2)}\n`);
-  console.log(`wrote ${path}`);
-}
-
-function loadSourceSecret() {
-  const fromEnv = process.env.STELLAR_SOURCE_SECRET?.trim();
-  if (fromEnv) return fromEnv;
-  try {
-    const secret = execFileSync("stellar", ["keys", "secret", "aegispq-personal"], {
-      encoding: "utf8",
-    }).trim();
-    if (!secret) throw new Error("the CLI returned an empty secret");
-    return secret;
-  } catch (error) {
-    throw new Error(
-      "no STELLAR_SOURCE_SECRET and `stellar keys secret aegispq-personal` failed: " +
-        (error instanceof Error ? error.message : String(error)),
-    );
+  const output = execFileSync(
+    resolveStellarBinary(),
+    ["keys", "secret", "aegispq-personal"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  ).trim();
+  if (!output) {
+    throw new Error("stellar keys secret aegispq-personal returned empty output");
   }
+  return Keypair.fromSecret(output);
 }
 
-/**
- * Assert the RPC is actually on Protocol 30.
- *
- * The version call is a plain JSON-RPC POST so the check does not depend on a
- * particular SDK shape.
- */
-async function assertProtocol30() {
-  const response = await fetch(RPC_URL, {
+async function fetchVersionInfo() {
+  const response = await fetch(rpcUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getVersionInfo" }),
@@ -223,1055 +311,1808 @@ async function assertProtocol30() {
   if (!response.ok) {
     throw new Error(`getVersionInfo returned HTTP ${response.status}`);
   }
-  const body = await response.json();
-  if (body.error) {
-    throw new Error(`getVersionInfo failed: ${JSON.stringify(body.error)}`);
+  const payload = await response.json();
+  if (payload.error) {
+    throw new Error(`getVersionInfo RPC error: ${JSON.stringify(payload.error)}`);
   }
-  const info = body.result ?? body;
-  if (info.protocolVersion !== PROTOCOL_VERSION) {
-    throw new Error(
-      `expected Protocol ${PROTOCOL_VERSION} on ${RPC_URL}, got ${String(info.protocolVersion)}`,
-    );
-  }
-  return info;
-}
-
-async function pollTransaction(hash, label) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const result = await server.getTransaction(hash);
-    if (result.status === "SUCCESS") return result;
-    if (result.status === "FAILED") {
-      throw new Error(
-        `${label}: transaction ${hash} failed: ` +
-          JSON.stringify(result.resultXdr ?? result.status),
-      );
-    }
-    await sleep(1500);
-  }
-  throw new Error(`${label}: transaction ${hash} was not found after polling`);
-}
-
-function feeChargedOf(result) {
-  try {
-    return BigInt(result.resultXdr.feeCharged).toString();
-  } catch {
-    return "0";
-  }
-}
-
-function recordTransaction(hash, label, ledger, feeStroops, contract, fn) {
-  const record = {
-    hash,
-    label,
-    ledger,
-    status: "SUCCESS",
-    contract,
-    fn,
-    feeStroops,
-    explorerUrl: explorerTransaction(hash),
-  };
-  transactions.push(record);
-  console.log(
-    `tx ${label}: ${hash} (ledger ${ledger}, fee ${feeStroops} stroops)`,
+  const result = payload.result ?? {};
+  const protocolVersion = Number(result.protocolVersion ?? result.protocol_version);
+  assert(
+    protocolVersion === 30,
+    `expected protocolVersion 30 from getVersionInfo, got ${protocolVersion}`,
   );
-  return record;
+  return { ...result, protocolVersion };
 }
 
-/**
- * Build, simulate, assemble, sign and poll one operation.
- *
- * `auth` entries already installed on the operation are preserved by
- * `assembleTransaction`; simulation only fills the footprint and the resource
- * fee. The envelope is signed by `signer`, which is also the fee source.
- */
-async function submitOperation(operation, meta) {
-  const signer = meta.signer ?? source;
-  const account = await server.getAccount(signer.publicKey());
-  const tx = new TransactionBuilder(account, {
-    fee: "1000000",
-    networkPassphrase: NETWORK_PASSPHRASE,
-  })
-    .addOperation(operation)
-    .setTimeout(60)
-    .build();
-
-  const simulation = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(simulation)) {
-    throw new Error(`${meta.label}: simulation failed: ${simulation.error}`);
-  }
-  if (!rpc.Api.isSimulationSuccess(simulation)) {
-    throw new Error(`${meta.label}: simulation returned no success result`);
-  }
-
-  const prepared = rpc.assembleTransaction(tx, simulation).build();
-  prepared.sign(signer);
-  const sent = await server.sendTransaction(prepared);
-  if (sent.status === "ERROR") {
-    throw new Error(
-      `${meta.label}: send failed: ${JSON.stringify(sent.errorResult ?? sent.status)}`,
-    );
-  }
-
-  const result = await pollTransaction(sent.hash, meta.label);
-  const feeStroops = feeChargedOf(result);
-  recordTransaction(
-    sent.hash,
-    meta.label,
-    result.ledger,
-    feeStroops,
-    meta.contract,
-    meta.fn,
+async function accountExistsOnLedger(publicKey) {
+  const ledgerKey = xdr.LedgerKey.account(
+    new xdr.LedgerKeyAccount({
+      accountId: Keypair.fromPublicKey(publicKey).xdrPublicKey(),
+    }),
   );
-  return { result, returnValue: result.returnValue, feeStroops, simulation };
-}
-
-async function submitVia(client, call, auth, meta) {
-  const result = await client.submit(call, auth);
-  if (result.status !== "SUCCESS") {
-    throw new Error(
-      `${meta.label}: ${result.status} ${result.error ?? `(ledger ${result.ledger ?? "?"})`}`,
-    );
-  }
-  recordTransaction(
-    result.hash,
-    meta.label,
-    result.ledger,
-    result.feeCharged ?? "0",
-    meta.contract,
-    meta.fn,
-  );
-  return result;
-}
-
-async function simulateCall(call, auth, signer = source) {
-  const account = await server.getAccount(signer.publicKey());
-  const tx = new TransactionBuilder(account, {
-    fee: "1000000",
-    networkPassphrase: NETWORK_PASSPHRASE,
-  })
-    .addOperation(invokeOperation(call, auth))
-    .setTimeout(60)
-    .build();
-  return server.simulateTransaction(tx);
-}
-
-function simulationMetrics(simulation) {
-  const resources = simulation.transactionData.build().resources;
-  return {
-    hostCpuInstructions: Number(resources.instructions),
-    readBytes: Number(resources.diskReadBytes),
-    writeBytes: Number(resources.writeBytes),
-    feeStroops: String(simulation.minResourceFee),
-  };
+  const response = await server.getLedgerEntries(ledgerKey);
+  return response.entries.length > 0;
 }
 
 async function fundWithFriendbot(keypair, label) {
   const publicKey = keypair.publicKey();
-  try {
-    const account = await server.getAccount(publicKey);
-    if (account) {
-      console.log(`${label} already funded: ${publicKey}`);
-      return { label, publicKey, status: "already-funded", attempts: 0 };
-    }
-  } catch {
-    // New account: fall through to Friendbot.
-  }
+  if (await accountExistsOnLedger(publicKey)) return;
 
-  let lastError;
+  let lastError = null;
+  let funded = false;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       const response = await fetch(
         `https://friendbot.stellar.org/?addr=${encodeURIComponent(publicKey)}`,
       );
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+      const text = await response.text();
+      if (response.ok) {
+        funded = true;
+        break;
       }
-      for (let wait = 0; wait < 20; wait += 1) {
-        try {
-          const account = await server.getAccount(publicKey);
-          if (account) {
-            console.log(`${label} funded on attempt ${attempt}: ${publicKey}`);
-            return { label, publicKey, status: "funded", attempts: attempt };
-          }
-        } catch {
-          // The account is still propagating; retry the read.
-        }
-        await sleep(1000);
+      lastError = new Error(
+        `friendbot ${label} returned HTTP ${response.status}: ${text.slice(0, 200)}`,
+      );
+      if (await accountExistsOnLedger(publicKey)) return;
+      if (response.status === 429) {
+        await sleep(1500 * attempt);
+      } else {
+        await sleep(1000 * attempt);
       }
-      throw new Error("Friendbot returned success but the account never appeared");
     } catch (error) {
-      lastError = error;
-      await sleep(2000);
+      lastError = error instanceof Error ? error : new Error(String(error));
+      await sleep(1000 * attempt);
     }
   }
-  throw new Error(
-    `${label}: Friendbot failed for ${publicKey}: ${
-      lastError instanceof Error ? lastError.message : String(lastError)
-    }`,
-  );
+
+  if (!funded) {
+    if (await accountExistsOnLedger(publicKey)) return;
+    throw lastError ?? new Error(`friendbot did not fund ${label}`);
+  }
+
+  for (let poll = 0; poll < 60; poll += 1) {
+    if (await accountExistsOnLedger(publicKey)) return;
+    await sleep(1000);
+  }
+  throw new Error(`friendbot accepted ${label} but the account did not appear on ledger`);
 }
 
-function vaultConstructorArgs(rootPair) {
+function simulationMetrics(simulation) {
+  const transactionData = simulation.transactionData.build();
+  const resources = transactionData.resources;
+  if (!resources) {
+    throw new Error("simulation returned no Soroban resources");
+  }
+  return {
+    cpuInstructions: nonNegativeInteger(
+      resources.instructions,
+      "simulation.resources.instructions",
+    ),
+    readBytes: nonNegativeInteger(
+      resources.diskReadBytes,
+      "simulation.resources.diskReadBytes",
+    ),
+    writeBytes: nonNegativeInteger(
+      resources.writeBytes,
+      "simulation.resources.writeBytes",
+    ),
+    minResourceFeeStroops: numericString(
+      simulation.minResourceFee,
+      "simulation.minResourceFee",
+    ),
+  };
+}
+
+function credentialAddress(entry) {
+  const credentials = entry.credentials;
+  if (!credentials || typeof credentials.type !== "string") {
+    throw new Error("authorization entry is missing string credentials.type");
+  }
+  if (
+    credentials.type === "sorobanCredentialsAddress" ||
+    credentials.type === "sorobanCredentialsAddressV2"
+  ) {
+    return Address.fromScAddress(credentials.value.address).toString();
+  }
+  if (credentials.type === "sorobanCredentialsAddressWithDelegates") {
+    return Address.fromScAddress(credentials.value.addressCredentials.address).toString();
+  }
+  if (credentials.type === "sorobanCredentialsSourceAccount") {
+    return null;
+  }
+  throw new Error(`unsupported authorization credential type ${credentials.type}`);
+}
+
+async function buildBaseTx(txSource, operation) {
+  const account = await server.getAccount(txSource.publicKey());
+  return new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(operation)
+    .setTimeout(60)
+    .build();
+}
+
+async function prepareOperation({ txSource, opForAuth, auth = [], signers = {} }) {
+  let tx = await buildBaseTx(txSource, opForAuth(auth));
+  let simulation = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(simulation)) {
+    throw new Error(`simulation failed: ${simulation.error}`);
+  }
+
+  let finalAuth = auth;
+  if (finalAuth.length === 0 && simulation.result?.auth?.length) {
+    const validUntil = simulation.latestLedger + 1000;
+    finalAuth = [];
+    for (const entry of simulation.result.auth) {
+      if (entry.credentials.type === "sorobanCredentialsSourceAccount") {
+        finalAuth.push(entry);
+        continue;
+      }
+      const address = credentialAddress(entry);
+      const signer = address ? signers[address] : undefined;
+      if (signer) {
+        finalAuth.push(
+          await authorizeEntry(
+            entry,
+            signer,
+            validUntil,
+            NETWORK_PASSPHRASE,
+          ),
+        );
+      } else {
+        finalAuth.push(entry);
+      }
+    }
+
+    tx = await buildBaseTx(txSource, opForAuth(finalAuth));
+    simulation = await server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(simulation)) {
+      throw new Error(`simulation failed after signing auth: ${simulation.error}`);
+    }
+  }
+
+  const metrics = simulationMetrics(simulation);
+  const prepared = rpc.assembleTransaction(tx, simulation).build();
+  prepared.sign(txSource);
+  return { prepared, simulation, metrics, tx };
+}
+
+async function submitPrepared(prepared) {
+  let lastHash = "";
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const sent = await server.sendTransaction(prepared);
+    lastHash = sent.hash;
+    if (sent.status === "ERROR") {
+      const detail = sent.errorResult
+        ? sent.errorResult.toXdr("base64")
+        : String(sent.status);
+      throw new Error(`transaction ${sent.hash} rejected: ${detail}`);
+    }
+    if (sent.status === "TRY_AGAIN_LATER") {
+      await sleep(1500);
+      continue;
+    }
+
+    for (let poll = 0; poll < 90; poll += 1) {
+      const response = await server.getTransaction(sent.hash);
+      if (response.status === "SUCCESS") {
+        return {
+          hash: assertTxHash(sent.hash, "submitted transaction"),
+          status: "SUCCESS",
+          ledger: nonNegativeInteger(response.ledger, "submitted transaction ledger"),
+          feeCharged: extractFeeCharged(response.resultXdr),
+          returnValue: response.returnValue,
+        };
+      }
+      if (response.status === "FAILED") {
+        const detail = response.resultXdr
+          ? response.resultXdr.toXdr("base64")
+          : "transaction failed";
+        throw new Error(
+          `transaction ${sent.hash} failed at ledger ${response.ledger}: ${detail}`,
+        );
+      }
+      await sleep(1000);
+    }
+    throw new Error(`timed out waiting for transaction ${sent.hash}`);
+  }
+  throw new Error(`transaction ${lastHash} was not accepted after retries`);
+}
+
+function recordTransaction(result, { label, contract, fn, minResourceFeeStroops = null }) {
+  const record = {
+    hash: assertTxHash(result.hash, `${label} transaction`),
+    label,
+    ledger: nonNegativeInteger(result.ledger, `${label} ledger`),
+    status: result.status,
+    contract,
+    fn,
+    feeStroops: numericString(result.feeCharged, `${label} feeCharged`),
+    minResourceFeeStroops,
+    explorerUrl: `${EXPLORER_TX}${result.hash}`,
+  };
+  transactions.push(record);
+  console.log(`PASS ${label}: ${result.hash} (ledger ${result.ledger})`);
+}
+
+async function submitOperation({
+  txSource,
+  opForAuth,
+  auth = [],
+  signers = {},
+  label,
+  contract,
+  fn,
+}) {
+  const { prepared, metrics } = await prepareOperation({
+    txSource,
+    opForAuth,
+    auth,
+    signers,
+  });
+  const result = await submitPrepared(prepared);
+  recordTransaction(result, {
+    label,
+    contract,
+    fn,
+    minResourceFeeStroops: metrics?.minResourceFeeStroops ?? null,
+  });
+  return { ...result, metrics };
+}
+
+async function submitContractCall({ call, txSource = source, auth = [], label }) {
+  return submitOperation({
+    txSource,
+    opForAuth: (entries) => invokeOperation(call, entries),
+    auth,
+    signers: sourceSigners,
+    label,
+    contract: call.vault,
+    fn: call.fn,
+  });
+}
+
+async function submitRootCall({ call, level, rootKey, label }) {
+  const latest = await sdkClient.latestLedger();
+  const auth = await signRootAuthorization({
+    call,
+    level,
+    mlDsaSecretKey: rootKey.secretKey,
+    ed25519SecretKey: cosigner.rawSecretKey(),
+    networkPassphrase: NETWORK_PASSPHRASE,
+    expirationLedger: latest + 1000,
+  });
+  return submitOperation({
+    txSource: source,
+    opForAuth: (entries) => invokeOperation(call, entries),
+    auth: [auth],
+    signers: sourceSigners,
+    label,
+    contract: call.vault,
+    fn: call.fn,
+  });
+}
+
+async function submitAccountCall({ call, keypair, label }) {
+  const latest = await sdkClient.latestLedger();
+  const auth = await signAccountAuthorization({
+    call,
+    keypair,
+    networkPassphrase: NETWORK_PASSPHRASE,
+    expirationLedger: latest + 1000,
+  });
+  return submitOperation({
+    txSource: keypair,
+    opForAuth: (entries) => invokeOperation(call, entries),
+    auth: [auth],
+    signers: { ...sourceSigners, [keypair.publicKey()]: keypair },
+    label,
+    contract: call.vault,
+    fn: call.fn,
+  });
+}
+
+async function readContract(call) {
+  return sdkClient.read(call);
+}
+
+function decodeContractAddress(scVal) {
+  if (!scVal) throw new Error("deployment returned no address");
+  const address = Address.fromScVal(scVal);
+  const contractId = address.toString();
+  if (!StrKey.isValidContract(contractId)) {
+    throw new Error(`deployment returned a non-contract address: ${contractId}`);
+  }
+  return contractId;
+}
+
+function decodeWasmHash(scVal, label) {
+  if (!scVal) throw new Error(`${label}: missing wasm hash return value`);
+  const native = scValToNative(scVal);
+  const bytes = native instanceof Uint8Array ? native : new Uint8Array(native ?? []);
+  if (bytes.length !== 32) {
+    throw new Error(`${label}: expected 32-byte wasm hash, got ${bytes.length}`);
+  }
+  return toHex(bytes);
+}
+
+function decodeExecutableMode(scVal) {
+  const native = scValToNative(scVal);
+  if (native === null || native === undefined) {
+    throw new Error("executable mode is missing");
+  }
+  if (!Array.isArray(native) || native.length < 1) {
+    throw new Error(`unexpected executable mode encoding: ${String(native)}`);
+  }
+  const variant = String(native[0]);
+  if (variant === "Attached") {
+    return { variant, tag: String(native[1]) };
+  }
+  if (variant === "Pinned") {
+    const raw = native[1];
+    if (!(raw instanceof Uint8Array)) {
+      throw new Error("Pinned executable mode did not carry bytes");
+    }
+    return { variant, wasmHash: toHex(raw) };
+  }
+  throw new Error(`unknown executable mode variant: ${variant}`);
+}
+
+async function uploadWasm({ name, path, label }) {
+  const wasm = readFileSync(path);
+  const localHash = createHash("sha256").update(wasm).digest("hex");
+  const result = await submitOperation({
+    txSource: source,
+    opForAuth: (entries) =>
+      Operation.uploadContractWasm({ wasm, auth: entries }),
+    auth: [],
+    signers: sourceSigners,
+    label,
+    contract: `wasm:${name}`,
+    fn: "uploadContractWasm",
+  });
+  const returnedHash = decodeWasmHash(result.returnValue, label);
+  assertString(returnedHash, localHash, `${label} returned wasm hash matches local SHA-256`);
+  return { localHash, returnedHash, result, relativePath: `${INSTALL_WASM_DIR}/${name}` };
+}
+
+async function deployCustomContract({ wasmHash, constructorArgs, label }) {
+  const salt = randomBytes(32);
+  const { prepared } = await prepareOperation({
+    txSource: source,
+    opForAuth: (entries) =>
+      Operation.createCustomContract({
+        address: Address.fromString(source.publicKey()),
+        wasmHash: fromHex(wasmHash),
+        constructorArgs,
+        salt,
+        auth: entries,
+      }),
+    auth: [],
+    signers: sourceSigners,
+  });
+  const result = await submitPrepared(prepared);
+  const contractId = decodeContractAddress(result.returnValue);
+  recordTransaction(result, {
+    label,
+    contract: contractId,
+    fn: "createCustomContract",
+  });
+  return { contractId, result };
+}
+
+function vaultConstructorArgs(level, rootKey, token) {
   return vecArg([
-    mlDsaPublicKey(rootPair.level, rootPair.publicKey),
-    classicalKey("Ed25519", cosignerPublic),
-    addressArg(xlmSac),
+    mlDsaPublicKey(level, rootKey.publicKey),
+    classicalKey("Ed25519", cosigner.rawPublicKey()),
+    addressArg(token),
     i128Arg(50_000_000n),
     i128Arg(20_000_000n),
     stringArg(TAG),
   ]);
 }
 
-async function deployFromWasm({ label, contract, wasmHash, constructorArgs }) {
-  const operation = Operation.createCustomContract({
-    address: Address.fromString(source.publicKey()),
-    wasmHash: Buffer.from(wasmHash, "hex"),
-    constructorArgs,
-    salt: randomBytes(32),
-  });
-  const { returnValue } = await submitOperation(operation, {
-    label,
-    contract,
-    fn: "createCustomContract",
-  });
-  assert(returnValue, `${label}: the deployment returned no address`);
-  const contractId = Address.fromScVal(returnValue).toString();
-  console.log(`${contract}: ${contractId}`);
-  return contractId;
-}
-
-async function fleetSign(message, fleetId) {
-  return signFleetProof({
+async function deployVaultFromFleet({ label, level, rootKey }) {
+  const salt = randomBytes(32);
+  const proof = signFleetProof({
     level: "Dsa65",
     mlDsaSecretKey: root65.secretKey,
-    ed25519SecretKey: cosignerSecret,
+    ed25519SecretKey: cosigner.rawSecretKey(),
     contractAddress: fleetId,
     networkPassphrase: NETWORK_PASSPHRASE,
-    message,
+    message: deployVaultMessage(salt),
   });
-}
-
-async function ownerAuthorization(call, rootPair, client = ownerClient) {
-  const expirationLedger = (await client.latestLedger()) + 100;
-  return signRootAuthorization({
-    call,
-    level: rootPair.level,
-    mlDsaSecretKey: rootPair.secretKey,
-    ed25519SecretKey: cosignerSecret,
-    networkPassphrase: NETWORK_PASSPHRASE,
-    expirationLedger,
-  });
-}
-
-async function submitVaultOwner(call, rootPair, meta) {
-  const auth = await ownerAuthorization(call, rootPair);
-  return submitVia(ownerClient, call, [auth], meta);
-}
-
-async function deployVaultWithFleet({ label, salt, rootPair }) {
-  const proof = await fleetSign(
-    deployVaultMessage(new Uint8Array(salt)),
-    fleetId,
-  );
   const call = {
     vault: fleetId,
     fn: "deploy_vault",
-    args: [proof, bytesArg(salt), vaultConstructorArgs(rootPair)],
+    args: [
+      proof,
+      xdr.ScVal.scvBytes(salt),
+      vaultConstructorArgs(level, rootKey, xlmSac),
+    ],
   };
-  const result = await submitVia(ownerClient, call, [], {
+  const { prepared } = await prepareOperation({
+    txSource: source,
+    opForAuth: (entries) => invokeOperation(call, entries),
+    auth: [],
+    signers: sourceSigners,
+  });
+  const result = await submitPrepared(prepared);
+  const vaultId = decodeContractAddress(result.returnValue);
+  recordTransaction(result, {
     label,
     contract: fleetId,
     fn: "deploy_vault",
   });
-  assert(result.returnValue, `${label}: deploy_vault returned no address`);
-  const vaultId = Address.fromScVal(result.returnValue).toString();
-  console.log(`vault ${label}: ${vaultId}`);
-  return vaultId;
+  return { vaultId, result, salt };
 }
 
-function extractMlSignature(entry) {
-  const signature = entry.credentials.value.addressCredentials.signature;
-  const entries = signature.value;
-  assert(Array.isArray(entries), "authorization proof is not an ScVal map");
-  const ml = entries.find((item) => item.key?.value === "ml_dsa");
-  assert(ml, "authorization proof has no ml_dsa entry");
-  const variant = ml.val.value;
-  assert(Array.isArray(variant) && variant.length === 2, "ml_dsa is not a variant");
-  return scValToBytes(variant[1]);
+async function simulateOperation({ txSource, call, auth = [], signers = {} }) {
+  const { simulation, metrics } = await prepareOperation({
+    txSource,
+    opForAuth: (entries) => invokeOperation(call, entries),
+    auth,
+    signers,
+  });
+  return { simulation, metrics };
 }
 
-/** Read-only call through the SDK client; always simulated, never submitted. */
-async function readValue(call) {
-  return ownerClient.read(call);
+async function measureSync(fn) {
+  const samples = [];
+  for (let i = 0; i < BENCH_ITERATIONS; i += 1) {
+    const start = performance.now();
+    fn();
+    samples.push(performance.now() - start);
+  }
+  return median(samples);
 }
 
-async function readBigInt(call) {
-  return asBigInt(scValToNative(await readValue(call)));
+async function measureAsync(fn) {
+  const samples = [];
+  for (let i = 0; i < BENCH_ITERATIONS; i += 1) {
+    const start = performance.now();
+    await fn();
+    samples.push(performance.now() - start);
+  }
+  return median(samples);
 }
 
-async function benchmarkRows({ vault1Id, vault2Id, vault44Id, vault87Id }) {
-  console.log("measuring Protocol 30 host cost on Testnet RPC");
+function setBudgetCall(vault) {
+  return { vault, fn: "set_budget", args: [i128Arg(60_000_000n)] };
+}
 
-  const approve2 = approveCall({
-    vault: vault1Id,
-    merchant: merchantId,
-    invoiceId: 2n,
-    token: xlmSac,
+function selfCheckMap(entries) {
+  return xdr.ScVal.scvMap(
+    entries.map(
+      ([key, val]) =>
+        new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(key), val }),
+    ),
+  );
+}
+
+async function runSelfCheck() {
+  console.log("AegisPQ offline SDK self-check");
+
+  const rawUrl = "https://user:secret@example.com:8443/rpc/key?token=abc";
+  const sanitized = sanitizeRpcOrigin(rawUrl);
+  assertString(sanitized, "https://example.com:8443", "sanitized RPC origin");
+  assert(!sanitized.includes("secret") && !sanitized.includes("/rpc"), "RPC origin drops credentials and path");
+  assertString(
+    redactRpcUrl(`connect ${rawUrl} failed`, rawUrl, "https://example.com:8443"),
+    "connect https://example.com:8443 failed",
+    "redactRpcUrl removes credentials, path and query",
+  );
+
+  let rejected = false;
+  try {
+    nonNegativeInteger(-1, "self-check metric");
+  } catch {
+    rejected = true;
+  }
+  assert(rejected, "nonNegativeInteger rejects negative values");
+  rejected = false;
+  try {
+    numericString("12x", "self-check fee");
+  } catch {
+    rejected = true;
+  }
+  assert(rejected, "numericString rejects non-numeric fees");
+
+  const vault = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+  const merchant = "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526";
+  const token = "CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ";
+
+  for (const level of ["Dsa44", "Dsa65", "Dsa87"]) {
+    const pair = keygen(level);
+    assert(
+      pair.publicKey.length === MlDsaSizes[level].publicKey,
+      `${level} public key size`,
+    );
+    const context = domainContext({
+      networkId: networkId(NETWORK_PASSPHRASE),
+      contractAddress: vault,
+    });
+    const message = authMessage(level, new Uint8Array(32).fill(7));
+    const signature = signMlDsa(level, message, pair.secretKey, context);
+    assert(
+      verifyMlDsa(level, signature, message, pair.publicKey, context),
+      `${level} sign/verify roundtrip`,
+    );
+  }
+
+  const worker = Keypair.random();
+  const operator = Keypair.random();
+  const ml65 = keygen("Dsa65");
+  const edSeed = operator.rawSecretKey();
+
+  const approve = approveCall({
+    vault,
+    merchant,
+    invoiceId: 1n,
+    token,
     amount: 10_000_000n,
-    deadline: BigInt(Math.floor(Date.now() / 1000) + 3600),
-    agents: [workerA.publicKey()],
+    deadline: 2_000_000_000n,
+    agents: [worker.publicKey()],
   });
-  await submitVaultOwner(approve2, root65, {
-    label: "benchmark fixture: approve invoice 2 for worker A",
-    contract: vault1Id,
-    fn: "approve_invoice",
+  assert(approve.args.length === 6, "approveCall argument count");
+  const approveAuth = await signRootAuthorization({
+    call: approve,
+    level: "Dsa65",
+    mlDsaSecretKey: ml65.secretKey,
+    ed25519SecretKey: edSeed,
+    networkPassphrase: NETWORK_PASSPHRASE,
+    expirationLedger: 1000,
+  });
+  assertString(
+    approveAuth.credentials.type,
+    "sorobanCredentialsAddressWithDelegates",
+    "root authorization credential type",
+  );
+  assertString(credentialAddress(approveAuth), vault, "root authorization credential address");
+  const invokeOp = invokeOperation(approve, [approveAuth]);
+  assert(invokeOp.toXdr("hex").length > 0, "invokeOperation builds XDR");
+
+  const muxed = encodeMuxedContract(merchant, 1n);
+  assert(StrKey.isValidMuxedContract(muxed), "muxed contract address is valid W... strkey");
+  const settle = settleCall({
+    vault,
+    worker: worker.publicKey(),
+    merchant: muxed,
+    invoiceId: 1n,
+    amount: 10_000_000n,
+  });
+  const accountAuth = await signAccountAuthorization({
+    call: settle,
+    keypair: worker,
+    networkPassphrase: NETWORK_PASSPHRASE,
+    expirationLedger: 1000,
+  });
+  assertString(
+    accountAuth.credentials.type,
+    "sorobanCredentialsAddress",
+    "account authorization credential type",
+  );
+  assertString(
+    credentialAddress(accountAuth),
+    worker.publicKey(),
+    "account authorization credential address",
+  );
+
+  assert(
+    registerSessionCall({
+      vault,
+      delegate: worker.publicKey(),
+      perTxCap: 15_000_000n,
+      epochLimit: 30_000_000n,
+      allowedTokens: [token],
+      allowedDestinations: [merchant],
+      expiryLedger: 1000,
+    }).args.length === 6,
+    "registerSessionCall argument count",
+  );
+  assert(
+    freezeSessionCall({ vault, delegate: worker.publicKey(), frozen: true }).args.length === 2,
+    "freezeSessionCall argument count",
+  );
+  assert(
+    depositMuxedCall({
+      vault,
+      from: worker.publicKey(),
+      to: encodeMuxedContract(vault, 42n),
+      token,
+      amount: 5_000_000n,
+    }).args.length === 4,
+    "depositMuxedCall argument count",
+  );
+  assert(
+    merchantReceiptCall({ merchant, vault, invoiceId: 1n }).args.length === 2,
+    "merchantReceiptCall argument count",
+  );
+  assert(
+    merchantBalanceCall({ merchant, token }).args.length === 1,
+    "merchantBalanceCall argument count",
+  );
+  assert(
+    getSessionCall({ vault, delegate: worker.publicKey() }).args.length === 1,
+    "getSessionCall argument count",
+  );
+  assert(
+    muxedBalanceCall({ vault, address: vault, id: 42n }).args.length === 2,
+    "muxedBalanceCall argument count",
+  );
+  assert(readCall({ vault, fn: "get_state" }).args.length === 0, "readCall argument count");
+
+  for (const message of [
+    registerExecutableMessage(TAG, fromHex("00".repeat(32))),
+    extendExecutableRefMessage(TAG, TTL_EXTEND_THRESHOLD, TTL_EXTEND_TO),
+    deployVaultMessage(new Uint8Array(32).fill(1)),
+  ]) {
+    const proof = signFleetProof({
+      level: "Dsa65",
+      mlDsaSecretKey: ml65.secretKey,
+      ed25519SecretKey: edSeed,
+      contractAddress: vault,
+      networkPassphrase: NETWORK_PASSPHRASE,
+      message,
+    });
+    assertString(proof.type, "scvMap", "fleet RootProof is an ScVal map");
+  }
+
+  const uploadOp = Operation.uploadContractWasm({
+    wasm: new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]),
+    auth: [],
+  });
+  assert(uploadOp.toXdr("hex").length > 0, "uploadContractWasm builds XDR");
+  const createOp = Operation.createCustomContract({
+    address: Address.fromString(operator.publicKey()),
+    wasmHash: fromHex("11".repeat(32)),
+    constructorArgs: [addressArg(token)],
+    salt: randomBytes(32),
+    auth: [],
+  });
+  assert(createOp.toXdr("hex").length > 0, "createCustomContract builds XDR");
+
+  const attachedMode = decodeExecutableMode(
+    xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Attached"), xdr.ScVal.scvString(TAG)]),
+  );
+  assertString(attachedMode.variant, "Attached", "attached executable mode variant");
+  assertString(attachedMode.tag, TAG, "attached executable mode tag");
+  const pinnedMode = decodeExecutableMode(
+    xdr.ScVal.scvVec([
+      xdr.ScVal.scvSymbol("Pinned"),
+      xdr.ScVal.scvBytes(new Uint8Array(32).fill(0xab)),
+    ]),
+  );
+  assertString(pinnedMode.variant, "Pinned", "pinned executable mode variant");
+  assertString(pinnedMode.wasmHash, "ab".repeat(32), "pinned executable mode hash");
+  assertString(
+    decodeWasmHash(xdr.ScVal.scvBytes(new Uint8Array(32).fill(0xcd)), "self-check"),
+    "cd".repeat(32),
+    "wasm hash decoding",
+  );
+  assertString(decodeContractAddress(new Address(vault).toScVal()), vault, "contract address decoding");
+
+  const settlement = decodeSettlement(
+    selfCheckMap([
+      ["merchant", addressArg(merchant)],
+      ["invoice_id", u64Arg(1n)],
+      ["token", addressArg(token)],
+      ["amount", i128Arg(10_000_000n)],
+      ["paid_at", u64Arg(1_700_000_000n)],
+      ["spent_after", i128Arg(10_000_000n)],
+      ["budget", i128Arg(50_000_000n)],
+      ["destination", stringArg(muxed)],
+    ]),
+  );
+  assertString(settlement.merchant, merchant, "decoded settlement merchant");
+  assertBigInt(settlement.amount, 10_000_000n, "decoded settlement amount");
+
+  const receipt = decodeReceipt(
+    selfCheckMap([
+      ["invoice_id", u64Arg(1n)],
+      ["token", addressArg(token)],
+      ["amount", i128Arg(10_000_000n)],
+      ["first_seen_at", u64Arg(1_700_000_000n)],
+    ]),
+  );
+  assertBigInt(receipt.amount, 10_000_000n, "decoded receipt amount");
+
+  const state = decodeVaultState(
+    selfCheckMap([
+      ["token", addressArg(token)],
+      ["budget", i128Arg(50_000_000n)],
+      ["spent", i128Arg(10_000_000n)],
+      ["high_value_threshold", i128Arg(20_000_000n)],
+      ["root_level", xdr.ScVal.scvU32(1)],
+      ["ledger_sequence", xdr.ScVal.scvU32(123)],
+      ["ledger_timestamp", u64Arg(1_700_000_000n)],
+    ]),
+  );
+  assertBigInt(state.budget, 50_000_000n, "decoded vault budget");
+  assert(state.rootLevel === 1, "decoded vault root level");
+
+  const sessionView = decodeSessionView(
+    selfCheckMap([
+      [
+        "session",
+        selfCheckMap([
+          ["delegate", addressArg(worker.publicKey())],
+          ["per_tx_cap", i128Arg(15_000_000n)],
+          ["epoch_limit", i128Arg(30_000_000n)],
+          ["window_start", u64Arg(1_700_000_000n)],
+          ["window_spent", i128Arg(0n)],
+          ["allowed_tokens", vecArg([addressArg(token)])],
+          ["allowed_destinations", vecArg([addressArg(merchant)])],
+          ["expiry_ledger", u32Arg(1000)],
+          ["frozen", xdr.ScVal.scvBool(true)],
+          ["revoked", xdr.ScVal.scvBool(false)],
+        ]),
+      ],
+      ["window_remaining", i128Arg(30_000_000n)],
+      ["is_active", xdr.ScVal.scvBool(false)],
+    ]),
+  );
+  assert(sessionView.session.frozen === true, "decoded session frozen flag");
+  assert(sessionView.isActive === false, "decoded session active flag");
+
+  const txData = new xdr.SorobanTransactionData({
+    ext: xdr.SorobanTransactionDataExt.v0(),
+    resources: new xdr.SorobanResources({
+      footprint: new xdr.LedgerFootprint({ readOnly: [], readWrite: [] }),
+      instructions: 123456,
+      diskReadBytes: 500,
+      writeBytes: 300,
+    }),
+    resourceFee: 8989n,
+  });
+  const metrics = simulationMetrics({
+    transactionData: { build: () => txData },
+    minResourceFee: "12345",
+  });
+  assert(metrics.cpuInstructions === 123456, "simulation metrics instructions property");
+  assert(metrics.readBytes === 500, "simulation metrics diskReadBytes property");
+  assert(metrics.writeBytes === 300, "simulation metrics writeBytes property");
+  assertString(metrics.minResourceFeeStroops, "12345", "simulation metrics minResourceFee");
+
+  const txResult = new xdr.TransactionResult({
+    feeCharged: 54321n,
+    result: xdr.TransactionResultResult.txSuccess([]),
+    ext: xdr.TransactionResultExt.v0(),
+  });
+  assertString(extractFeeCharged(txResult), "54321", "resultXdr.feeCharged property");
+
+  let invalidMetricThrew = false;
+  try {
+    simulationMetrics({
+      transactionData: {
+        build: () => ({
+          resources: { instructions: -1, diskReadBytes: 0, writeBytes: 0 },
+        }),
+      },
+      minResourceFee: "1",
+    });
+  } catch {
+    invalidMetricThrew = true;
+  }
+  assert(invalidMetricThrew, "simulationMetrics rejects invalid metric values");
+  let invalidFeeThrew = false;
+  try {
+    extractFeeCharged({ feeCharged: "not-a-number" });
+  } catch {
+    invalidFeeThrew = true;
+  }
+  assert(invalidFeeThrew, "extractFeeCharged rejects invalid fee values");
+
+  console.log(
+    "PASS offline self-check: SDK calls, XDR shapes, metrics and decoders verified",
+  );
+}
+
+async function main() {
+  console.log("AegisPQ Testnet proof run");
+  // Construct the RPC client inside main so malformed AEGISPQ_RPC_URL values
+  // are caught by the redacting top-level error handler below.
+  server = new rpc.Server(rpcUrl, { allowHttp: rpcUrl.startsWith("http://") });
+
+  const versionInfo = await fetchVersionInfo();
+  console.log(
+    `PASS protocol 30 verified on ${publicRpcOrigin} (core ${versionInfo.captiveCoreVersion ?? versionInfo.captive_core_version ?? "unknown"})`,
+  );
+  const networkInfo = await server.getNetwork();
+  assertString(
+    networkInfo.passphrase,
+    Networks.TESTNET,
+    "Soroban RPC network passphrase is Stellar Testnet",
+  );
+  console.log("PASS RPC network passphrase matches Stellar Testnet");
+
+  source = loadSourceKeypair();
+  if (!(await accountExistsOnLedger(source.publicKey()))) {
+    console.log("source account not on ledger; funding via friendbot");
+    await fundWithFriendbot(source, "source");
+  }
+  sdkClient = new SorobanClient(networkConfig("testnet", rpcUrl), source);
+  sourceSigners = { [source.publicKey()]: source };
+
+  root65 = keygen("Dsa65");
+  root65Key = root65;
+  root44 = keygen("Dsa44");
+  root87 = keygen("Dsa87");
+  cosigner = Keypair.random();
+  const workerA = Keypair.random();
+  const workerB = Keypair.random();
+  console.log(`source ${source.publicKey()}`);
+  console.log(`worker A ${workerA.publicKey()}`);
+  console.log(`worker B ${workerB.publicKey()}`);
+
+  await fundWithFriendbot(workerA, "worker A");
+  await sleep(1000);
+  await fundWithFriendbot(workerB, "worker B");
+  assert(await accountExistsOnLedger(workerA.publicKey()), "worker A funded on testnet");
+  assert(await accountExistsOnLedger(workerB.publicKey()), "worker B funded on testnet");
+  console.log("PASS worker A and worker B funded");
+
+  const wasmFiles = {
+    vault: resolve(ROOT, INSTALL_WASM_DIR, "aegis_vault.wasm"),
+    merchant: resolve(ROOT, INSTALL_WASM_DIR, "aegis_merchant.wasm"),
+    fleet: resolve(ROOT, INSTALL_WASM_DIR, "aegis_fleet.wasm"),
+  };
+  for (const [name, path] of Object.entries(wasmFiles)) {
+    if (!existsSync(path)) {
+      throw new Error(
+        `missing ${name} wasm at ${path}; build the contracts with stellar contract build first`,
+      );
+    }
+  }
+
+  const vaultUpload = await uploadWasm({
+    name: "aegis_vault.wasm",
+    path: wasmFiles.vault,
+    label: "upload aegis_vault.wasm",
+  });
+  const merchantUpload = await uploadWasm({
+    name: "aegis_merchant.wasm",
+    path: wasmFiles.merchant,
+    label: "upload aegis_merchant.wasm",
+  });
+  const fleetUpload = await uploadWasm({
+    name: "aegis_fleet.wasm",
+    path: wasmFiles.fleet,
+    label: "upload aegis_fleet.wasm",
+  });
+  const vaultWasmHash = vaultUpload.returnedHash;
+  const merchantWasmHash = merchantUpload.returnedHash;
+  const fleetWasmHash = fleetUpload.returnedHash;
+  console.log(`vault wasm hash ${vaultWasmHash}`);
+  console.log(`merchant wasm hash ${merchantWasmHash}`);
+  console.log(`fleet wasm hash ${fleetWasmHash}`);
+
+  xlmSac = Asset.native().contractId(NETWORK_PASSPHRASE);
+  console.log(`native XLM SAC ${xlmSac}`);
+
+  const merchantDeployment = await deployCustomContract({
+    wasmHash: merchantWasmHash,
+    constructorArgs: [
+      addressArg(source.publicKey()),
+      addressArg(xlmSac),
+    ],
+    label: "deploy aegis-merchant",
+  });
+  const merchantId = merchantDeployment.contractId;
+  console.log(`aegis-merchant ${merchantId}`);
+
+  const fleetDeployment = await deployCustomContract({
+    wasmHash: fleetWasmHash,
+    constructorArgs: [
+      mlDsaPublicKey("Dsa65", root65.publicKey),
+      classicalKey("Ed25519", cosigner.rawPublicKey()),
+      u64Arg(60n),
+      stringArg(TAG),
+    ],
+    label: "deploy aegis-fleet",
+  });
+  fleetId = fleetDeployment.contractId;
+  console.log(`aegis-fleet ${fleetId}`);
+
+  const registerCall = {
+    vault: fleetId,
+    fn: "register_executable",
+    args: [
+      signFleetProof({
+        level: "Dsa65",
+        mlDsaSecretKey: root65.secretKey,
+        ed25519SecretKey: cosigner.rawSecretKey(),
+        contractAddress: fleetId,
+        networkPassphrase: NETWORK_PASSPHRASE,
+        message: registerExecutableMessage(TAG, fromHex(vaultWasmHash)),
+      }),
+      stringArg(TAG),
+      xdr.ScVal.scvBytes(fromHex(vaultWasmHash)),
+    ],
+  };
+  await submitContractCall({
+    call: registerCall,
+    label: `register_executable ${TAG}`,
   });
 
-  const rows = [];
+  const vault1Deployment = await deployVaultFromFleet({
+    label: "deploy aegis-vault v1 from fleet ExternalRef",
+    level: "Dsa65",
+    rootKey: root65Key,
+  });
+  const vault1Id = vault1Deployment.vaultId;
+  console.log(`aegis-vault-v1 ${vault1Id}`);
 
-  // --- Ed25519 account authorization (a delegated settlement) -------------
-  const settle2 = settleCall({
+  const vault2Deployment = await deployVaultFromFleet({
+    label: "deploy aegis-vault v2 from fleet ExternalRef",
+    level: "Dsa65",
+    rootKey: root65Key,
+  });
+  const vault2Id = vault2Deployment.vaultId;
+  console.log(`aegis-vault-v2 ${vault2Id}`);
+
+  const fundCall = {
+    vault: xlmSac,
+    fn: "transfer",
+    args: [
+      addressArg(source.publicKey()),
+      addressArg(vault1Id),
+      i128Arg(40_000_000n),
+    ],
+  };
+  await submitAccountCall({
+    call: fundCall,
+    keypair: source,
+    label: "fund vault v1 via native XLM SAC",
+  });
+  const vaultBalanceAfterFunding = await readContract({
+    vault: xlmSac,
+    fn: "balance",
+    args: [addressArg(vault1Id)],
+  });
+  assertBigInt(
+    scValToNative(vaultBalanceAfterFunding),
+    40_000_000n,
+    "vault v1 SAC balance after funding",
+  );
+
+  const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
+  await submitRootCall({
+    call: approveCall({
+      vault: vault1Id,
+      merchant: merchantId,
+      invoiceId: 1n,
+      token: xlmSac,
+      amount: 10_000_000n,
+      deadline,
+      agents: [workerA.publicKey(), workerB.publicKey()],
+    }),
+    level: "Dsa65",
+    rootKey: root65Key,
+    label: "approve invoice 1 on vault v1",
+  });
+
+  const latestForSessions = await sdkClient.latestLedger();
+  const sessionExpiry = latestForSessions + 10_000;
+  await submitRootCall({
+    call: registerSessionCall({
+      vault: vault1Id,
+      delegate: workerA.publicKey(),
+      perTxCap: 15_000_000n,
+      epochLimit: 30_000_000n,
+      allowedTokens: [xlmSac],
+      allowedDestinations: [merchantId],
+      expiryLedger: sessionExpiry,
+    }),
+    level: "Dsa65",
+    rootKey: root65Key,
+    label: "register session for worker A",
+  });
+  await submitRootCall({
+    call: registerSessionCall({
+      vault: vault1Id,
+      delegate: workerB.publicKey(),
+      perTxCap: 15_000_000n,
+      epochLimit: 30_000_000n,
+      allowedTokens: [xlmSac],
+      allowedDestinations: [merchantId],
+      expiryLedger: sessionExpiry,
+    }),
+    level: "Dsa65",
+    rootKey: root65Key,
+    label: "register session for worker B",
+  });
+
+  const muxedInvoice1Destination = encodeMuxedContract(merchantId, 1n);
+  const workerASettleCall = settleCall({
+    vault: vault1Id,
+    worker: workerA.publicKey(),
+    merchant: muxedInvoice1Destination,
+    invoiceId: 1n,
+    amount: 10_000_000n,
+  });
+  const workerASettlementResult = await submitAccountCall({
+    call: workerASettleCall,
+    keypair: workerA,
+    label: "worker A settles invoice 1",
+  });
+  if (!workerASettlementResult.returnValue) {
+    throw new Error("worker A settlement returned no value");
+  }
+  const settlement = decodeSettlement(workerASettlementResult.returnValue);
+  assertString(settlement.merchant, merchantId, "settlement merchant");
+  assertBigInt(settlement.invoiceId, 1n, "settlement invoiceId");
+  assertString(settlement.token, xlmSac, "settlement token");
+  assertBigInt(settlement.amount, 10_000_000n, "settlement amount");
+  assertBigInt(settlement.spentAfter, 10_000_000n, "settlement spentAfter");
+  assertBigInt(settlement.budget, 50_000_000n, "settlement budget");
+  assertString(
+    settlement.destination,
+    muxedInvoice1Destination,
+    "settlement muxed destination",
+  );
+
+  const stateAfterSettlementValue = await readContract(
+    readCall({ vault: vault1Id, fn: "get_state" }),
+  );
+  const stateAfterSettlement = decodeVaultState(stateAfterSettlementValue);
+  assertString(stateAfterSettlement.token, xlmSac, "vault state token");
+  assertBigInt(stateAfterSettlement.budget, 50_000_000n, "vault state budget");
+  assertBigInt(stateAfterSettlement.spent, 10_000_000n, "vault state spent");
+  assertBigInt(
+    stateAfterSettlement.highValueThreshold,
+    20_000_000n,
+    "vault state high-value threshold",
+  );
+  assert(stateAfterSettlement.rootLevel === 1, "vault root level is Dsa65 (1)");
+
+  const merchantBalanceAfterSettlementValue = await readContract(
+    merchantBalanceCall({ merchant: merchantId, token: xlmSac }),
+  );
+  const merchantBalanceAfterSettlement = scValToNative(merchantBalanceAfterSettlementValue);
+  assertBigInt(
+    merchantBalanceAfterSettlement,
+    10_000_000n,
+    "merchant balance after worker A settlement",
+  );
+
+  const vaultBalanceAfterSettlement = await readContract({
+    vault: xlmSac,
+    fn: "balance",
+    args: [addressArg(vault1Id)],
+  });
+  assertBigInt(
+    scValToNative(vaultBalanceAfterSettlement),
+    30_000_000n,
+    "vault v1 SAC balance after one debit",
+  );
+
+  const receiptValue = await readContract(
+    merchantReceiptCall({ merchant: merchantId, vault: vault1Id, invoiceId: 1n }),
+  );
+  if (!receiptValue || receiptValue.type === "scvVoid") {
+    throw new Error("merchant receipt for invoice 1 is missing");
+  }
+  const receipt = decodeReceipt(receiptValue);
+  assertBigInt(receipt.invoiceId, 1n, "merchant receipt invoiceId");
+  assertString(receipt.token, xlmSac, "merchant receipt token");
+  assertBigInt(receipt.amount, 10_000_000n, "merchant receipt amount");
+
+  // Worker B retries the same invoice. This is a simulation only: the chain
+  // must refuse it with AlreadyPaid (contract error 22) before any fee is paid.
+  const workerBSettleCall = settleCall({
+    vault: vault1Id,
+    worker: workerB.publicKey(),
+    merchant: muxedInvoice1Destination,
+    invoiceId: 1n,
+    amount: 10_000_000n,
+  });
+  const latestForWorkerB = await sdkClient.latestLedger();
+  const workerBAuth = await signAccountAuthorization({
+    call: workerBSettleCall,
+    keypair: workerB,
+    networkPassphrase: NETWORK_PASSPHRASE,
+    expirationLedger: latestForWorkerB + 1000,
+  });
+  const workerBDuplicateTx = await buildBaseTx(
+    workerB,
+    invokeOperation(workerBSettleCall, [workerBAuth]),
+  );
+  const workerBDuplicateSimulation = await server.simulateTransaction(workerBDuplicateTx);
+  if (!rpc.Api.isSimulationError(workerBDuplicateSimulation)) {
+    throw new Error("worker B duplicate settlement simulation unexpectedly succeeded");
+  }
+  const workerBDuplicateError = workerBDuplicateSimulation.error;
+  assert(
+    /Error\(Contract,\s*#22\)(?!\d)/.test(workerBDuplicateError),
+    `worker B duplicate simulation error must contain Error(Contract, #22), got: ${workerBDuplicateError}`,
+  );
+  console.log(`PASS worker B duplicate simulation rejected with AlreadyPaid (#22)`);
+
+  const stateAfterDuplicateValue = await readContract(
+    readCall({ vault: vault1Id, fn: "get_state" }),
+  );
+  const stateAfterDuplicate = decodeVaultState(stateAfterDuplicateValue);
+  assertBigInt(stateAfterDuplicate.spent, 10_000_000n, "spent unchanged after duplicate");
+  const merchantBalanceAfterDuplicateValue = await readContract(
+    merchantBalanceCall({ merchant: merchantId, token: xlmSac }),
+  );
+  const merchantBalanceAfterDuplicate = scValToNative(merchantBalanceAfterDuplicateValue);
+  assertBigInt(
+    merchantBalanceAfterDuplicate,
+    10_000_000n,
+    "merchant balance unchanged after duplicate",
+  );
+
+  // CAP-84 muxed deposit router.
+  const muxedDestination42 = encodeMuxedContract(vault1Id, 42n);
+  const depositCall = depositMuxedCall({
+    vault: vault1Id,
+    from: source.publicKey(),
+    to: muxedDestination42,
+    token: xlmSac,
+    amount: 5_000_000n,
+  });
+  const depositResult = await submitContractCall({
+    call: depositCall,
+    label: "deposit_muxed 5000000 stroops into vault v1 id 42",
+  });
+  const muxed42Value = await readContract(
+    muxedBalanceCall({ vault: vault1Id, address: vault1Id, id: 42n }),
+  );
+  const muxed0Value = await readContract(
+    muxedBalanceCall({ vault: vault1Id, address: vault1Id, id: 0n }),
+  );
+  const muxed42 = scValToNative(muxed42Value);
+  const muxed0 = scValToNative(muxed0Value);
+  assertBigInt(muxed42, 5_000_000n, "muxed balance id 42");
+  assertBigInt(muxed0, 0n, "muxed balance id 0 stays zero");
+
+  // Same-ledger session freeze.
+  const freezeResult = await submitRootCall({
+    call: freezeSessionCall({
+      vault: vault1Id,
+      delegate: workerB.publicKey(),
+      frozen: true,
+    }),
+    level: "Dsa65",
+    rootKey: root65Key,
+    label: "freeze worker B session",
+  });
+  const sessionBValue = await readContract(
+    getSessionCall({ vault: vault1Id, delegate: workerB.publicKey() }),
+  );
+  const sessionBView = decodeSessionView(sessionBValue);
+  assert(
+    sessionBView.session.frozen === true,
+    "worker B session is frozen after freeze_session",
+  );
+  assert(sessionBView.isActive === false, "worker B session is inactive once frozen");
+
+  // Prove the freeze write happened in the same ledger as the freeze
+  // transaction, and that the frozen session is rejected on the next attempt.
+  const sessionStorageKey = xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol("Session"),
+    addressArg(workerB.publicKey()),
+  ]);
+  const sessionLedgerEntry = await server.getContractData(
+    vault1Id,
+    sessionStorageKey,
+    rpc.Durability.Persistent,
+  );
+  const sessionLastModifiedLedgerSeq = nonNegativeInteger(
+    sessionLedgerEntry.lastModifiedLedgerSeq,
+    "worker B session lastModifiedLedgerSeq",
+  );
+  assert(
+    sessionLastModifiedLedgerSeq === freezeResult.ledger,
+    `worker B session entry was modified at ledger ${sessionLastModifiedLedgerSeq}, expected freeze ledger ${freezeResult.ledger}`,
+  );
+  const postFreezeLatest = await sdkClient.latestLedger();
+  const postFreezeAuth = await signAccountAuthorization({
+    call: workerBSettleCall,
+    keypair: workerB,
+    networkPassphrase: NETWORK_PASSPHRASE,
+    expirationLedger: postFreezeLatest + 1000,
+  });
+  const postFreezeTx = await buildBaseTx(
+    workerB,
+    invokeOperation(workerBSettleCall, [postFreezeAuth]),
+  );
+  const postFreezeSimulation = await server.simulateTransaction(postFreezeTx);
+  if (!rpc.Api.isSimulationError(postFreezeSimulation)) {
+    throw new Error("post-freeze worker B settlement simulation unexpectedly succeeded");
+  }
+  const postFreezeError = postFreezeSimulation.error;
+  assert(
+    /Error\(Contract,\s*#15\)(?!\d)/.test(postFreezeError),
+    `post-freeze worker B simulation must contain Error(Contract, #15), got: ${postFreezeError}`,
+  );
+  console.log("PASS worker B freeze recorded in the freeze ledger and rejected as SessionFrozen (#15)");
+
+  // CAP-85 fleet control surface: deterministic TTL extension plus the vault's
+  // own opt-out detach. `propose_upgrade` binds its signature to the executing
+  // ledger timestamp, so it is deliberately not used for proof stability; the
+  // owner-signed TTL extension and pinned detach exercise both fleet controls.
+  const executableRefKey = xdr.ScVal.scvExecutableTag(TAG);
+  const executableRefBefore = await server.getContractData(
+    fleetId,
+    executableRefKey,
+    rpc.Durability.Persistent,
+  );
+  const liveUntilBefore = nonNegativeInteger(
+    executableRefBefore.liveUntilLedgerSeq,
+    "executable ref liveUntilLedgerSeq before extension",
+  );
+  const extendProof = signFleetProof({
+    level: "Dsa65",
+    mlDsaSecretKey: root65.secretKey,
+    ed25519SecretKey: cosigner.rawSecretKey(),
+    contractAddress: fleetId,
+    networkPassphrase: NETWORK_PASSPHRASE,
+    message: extendExecutableRefMessage(TAG, TTL_EXTEND_THRESHOLD, TTL_EXTEND_TO),
+  });
+  const extendResult = await submitContractCall({
+    call: {
+      vault: fleetId,
+      fn: "extend_executable_ref_ttl",
+      args: [
+        extendProof,
+        stringArg(TAG),
+        u32Arg(TTL_EXTEND_THRESHOLD),
+        u32Arg(TTL_EXTEND_TO),
+      ],
+    },
+    label: "extend fleet executable reference TTL",
+  });
+  const executableRefAfterEntry = await server.getContractData(
+    fleetId,
+    executableRefKey,
+    rpc.Durability.Persistent,
+  );
+  const liveUntilAfter = nonNegativeInteger(
+    executableRefAfterEntry.liveUntilLedgerSeq,
+    "executable ref liveUntilLedgerSeq after extension",
+  );
+  assert(
+    liveUntilAfter > liveUntilBefore,
+    `executable ref TTL did not increase: before ${liveUntilBefore}, after ${liveUntilAfter}`,
+  );
+  const executableRefValue = await readContract({
+    vault: fleetId,
+    fn: "executable_ref",
+    args: [stringArg(TAG)],
+  });
+  if (!executableRefValue || executableRefValue.type === "scvVoid") {
+    throw new Error("fleet executable_ref returned none after registration");
+  }
+  const executableRefNative = scValToNative(executableRefValue);
+  const executableRefHash = toHex(
+    executableRefNative instanceof Uint8Array
+      ? executableRefNative
+      : new Uint8Array(executableRefNative),
+  );
+  assertString(executableRefHash, vaultWasmHash, "fleet executable_ref hash");
+
+  const modeBeforeValue = await readContract(
+    readCall({ vault: vault2Id, fn: "get_executable_mode" }),
+  );
+  const modeBefore = decodeExecutableMode(modeBeforeValue);
+  assertString(modeBefore.variant, "Attached", "vault v2 executable mode before detach");
+  assertString(modeBefore.tag, TAG, "vault v2 attached tag before detach");
+
+  const detachResult = await submitRootCall({
+    call: {
+      vault: vault2Id,
+      fn: "detach_to_pinned_wasm",
+      args: [xdr.ScVal.scvBytes(fromHex(vaultWasmHash))],
+    },
+    level: "Dsa65",
+    rootKey: root65Key,
+    label: "detach vault v2 to pinned wasm",
+  });
+  const modeAfterValue = await readContract(
+    readCall({ vault: vault2Id, fn: "get_executable_mode" }),
+  );
+  const modeAfter = decodeExecutableMode(modeAfterValue);
+  assertString(modeAfter.variant, "Pinned", "vault v2 executable mode after detach");
+  assertString(modeAfter.wasmHash, vaultWasmHash, "vault v2 pinned wasm hash");
+
+  // Benchmark setup: deploy Dsa44 and Dsa87 vaults from the fleet and approve
+  // invoice 2 for worker A so the Ed25519 row simulates a real settlement.
+  const vault44Deployment = await deployVaultFromFleet({
+    label: "deploy benchmark vault (Dsa44)",
+    level: "Dsa44",
+    rootKey: root44,
+  });
+  const vault44Id = vault44Deployment.vaultId;
+  const vault87Deployment = await deployVaultFromFleet({
+    label: "deploy benchmark vault (Dsa87)",
+    level: "Dsa87",
+    rootKey: root87,
+  });
+  const vault87Id = vault87Deployment.vaultId;
+  console.log(`benchmark vaults Dsa44=${vault44Id} Dsa87=${vault87Id}`);
+
+  const approve2Result = await submitRootCall({
+    call: approveCall({
+      vault: vault1Id,
+      merchant: merchantId,
+      invoiceId: 2n,
+      token: xlmSac,
+      amount: 10_000_000n,
+      deadline,
+      agents: [workerA.publicKey()],
+    }),
+    level: "Dsa65",
+    rootKey: root65Key,
+    label: "approve invoice 2 for Ed25519 benchmark simulation",
+  });
+
+  const benchLedger = await sdkClient.latestLedger();
+  const benchExpiration = benchLedger + 1000;
+
+  // Ed25519 (account auth) host metrics: simulate worker A settling invoice 2.
+  const ed25519Pair = Keypair.random();
+  const ed25519Message = Buffer.alloc(32, 5);
+  const ed25519Signature = ed25519Pair.sign(ed25519Message);
+  const ed25519SignMs = await measureSync(() => {
+    ed25519Pair.sign(ed25519Message);
+  });
+  const ed25519VerifyMs = await measureSync(() => {
+    if (!ed25519Pair.verify(ed25519Message, ed25519Signature)) {
+      throw new Error("client Ed25519 verify failed");
+    }
+  });
+
+  const workerAInvoice2Call = settleCall({
     vault: vault1Id,
     worker: workerA.publicKey(),
     merchant: encodeMuxedContract(merchantId, 2n),
     invoiceId: 2n,
     amount: 10_000_000n,
   });
-  const workerExpiry = (await ownerClient.latestLedger()) + 100;
-  const workerAuth = await signAccountAuthorization({
-    call: settle2,
+  const workerAInvoice2Auth = await signAccountAuthorization({
+    call: workerAInvoice2Call,
     keypair: workerA,
     networkPassphrase: NETWORK_PASSPHRASE,
-    expirationLedger: workerExpiry,
+    expirationLedger: benchExpiration,
   });
-  const settle2Sim = await simulateCall(settle2, [workerAuth], workerA);
-  assert(
-    rpc.Api.isSimulationSuccess(settle2Sim),
-    `Ed25519 benchmark simulation failed: ${settle2Sim.error ?? "unknown error"}`,
-  );
-  const settle2Metrics = simulationMetrics(settle2Sim);
-  const classicalMessage = Buffer.from("AegisPQ:bench:ed25519:v1");
-  const classicalSignature = workerA.sign(classicalMessage);
-  const edSignMs = timeSync(() => workerA.sign(classicalMessage));
-  const edVerifyMs = timeSync(() => workerA.verify(classicalMessage, classicalSignature));
-  rows.push({
+  const ed25519Metrics = (
+    await simulateOperation({
+      txSource: workerA,
+      call: workerAInvoice2Call,
+      auth: [workerAInvoice2Auth],
+      signers: { [workerA.publicKey()]: workerA },
+    })
+  ).metrics;
+
+  const benchmarkRows = [];
+  benchmarkRows.push({
     label: "Ed25519 (account auth)",
+    operation: "settle_invoice",
     pkBytes: 32,
     sigBytes: 64,
-    ...settle2Metrics,
-    clientSignMs: edSignMs,
-    clientVerifyMs: edVerifyMs,
+    hostCpuInstructions: ed25519Metrics.cpuInstructions,
+    readBytes: ed25519Metrics.readBytes,
+    writeBytes: ed25519Metrics.writeBytes,
+    feeStroops: ed25519Metrics.minResourceFeeStroops,
+    clientSignMs: ed25519SignMs,
+    clientVerifyMs: ed25519VerifyMs,
   });
 
-  // --- ML-DSA-44/65/87 root authorization --------------------------------
-  const levels = [
-    { level: "Dsa44", pair: root44, vault: vault44Id },
-    { level: "Dsa65", pair: root65, vault: vault1Id },
-    { level: "Dsa87", pair: root87, vault: vault87Id },
+  // Lighter Ed25519 source-account state write baseline (deposit_muxed)
+  const muxBenchCall = depositMuxedCall({
+    vault: vault1Id,
+    from: source.publicKey(),
+    to: encodeMuxedContract(vault1Id, 99n),
+    token: xlmSac,
+    amount: 1_000_000n,
+  });
+  const muxBenchMetrics = (
+    await simulateOperation({
+      txSource: source,
+      call: muxBenchCall,
+      signers: sourceSigners,
+    })
+  ).metrics;
+  benchmarkRows.push({
+    label: "Ed25519 (source deposit_muxed)",
+    operation: "deposit_muxed",
+    pkBytes: 32,
+    sigBytes: 64,
+    hostCpuInstructions: muxBenchMetrics.cpuInstructions,
+    readBytes: muxBenchMetrics.readBytes,
+    writeBytes: muxBenchMetrics.writeBytes,
+    feeStroops: muxBenchMetrics.minResourceFeeStroops,
+    clientSignMs: ed25519SignMs,
+    clientVerifyMs: ed25519VerifyMs,
+  });
+
+  const rootBenchSpecs = [
+    {
+      level: "Dsa44",
+      key: root44,
+      vaultId: vault44Id,
+      label: "ML-DSA-44 + Ed25519",
+      display: "ML-DSA-44",
+    },
+    {
+      level: "Dsa65",
+      key: root65Key,
+      vaultId: vault1Id,
+      label: "ML-DSA-65 + Ed25519",
+      display: "ML-DSA-65",
+    },
+    {
+      level: "Dsa87",
+      key: root87,
+      vaultId: vault87Id,
+      label: "ML-DSA-87 + Ed25519",
+      display: "ML-DSA-87",
+    },
   ];
 
-  for (const { level, pair, vault } of levels) {
-    const call = {
-      vault,
-      fn: "set_budget",
-      args: [i128Arg(60_000_000n)],
-    };
-    const expirationLedger = (await ownerClient.latestLedger()) + 100;
-    const sample = await signRootAuthorization({
+  for (const spec of rootBenchSpecs) {
+    const call = setBudgetCall(spec.vaultId);
+    const auth = await signRootAuthorization({
       call,
-      level,
-      mlDsaSecretKey: pair.secretKey,
-      ed25519SecretKey: cosignerSecret,
+      level: spec.level,
+      mlDsaSecretKey: spec.key.secretKey,
+      ed25519SecretKey: cosigner.rawSecretKey(),
       networkPassphrase: NETWORK_PASSPHRASE,
-      expirationLedger,
+      expirationLedger: benchExpiration,
     });
-    const simulation = await simulateCall(call, [sample], source);
-    assert(
-      rpc.Api.isSimulationSuccess(simulation),
-      `${level} benchmark simulation failed: ${simulation.error ?? "unknown error"}`,
-    );
-    const hostMetrics = simulationMetrics(simulation);
-
-    const signMs = await timeAsync(() =>
-      signRootAuthorization({
+    const hostMetrics = (
+      await simulateOperation({
+        txSource: source,
         call,
-        level,
-        mlDsaSecretKey: pair.secretKey,
-        ed25519SecretKey: cosignerSecret,
-        networkPassphrase: NETWORK_PASSPHRASE,
-        expirationLedger,
-      }),
-    );
+        auth: [auth],
+        signers: sourceSigners,
+      })
+    ).metrics;
 
-    const mlSignature = extractMlSignature(sample);
-    assert(
-      mlSignature.length === MlDsaSizes[level].signature,
-      `${level} signature has the wrong length`,
-    );
-    const payload = authorizationPayload(
-      sample,
-      NETWORK_PASSPHRASE,
-      expirationLedger,
-    );
-    const message = authMessage(level, payload);
     const context = domainContext({
       networkId: networkId(NETWORK_PASSPHRASE),
-      contractAddress: vault,
+      contractAddress: spec.vaultId,
     });
-    assert(
-      verify(level, mlSignature, message, pair.publicKey, context),
-      `${level} benchmark signature did not verify against the authorization payload`,
+    const payload = new Uint8Array(32).fill(2);
+    const message = authMessage(spec.level, payload);
+    const signature = signMlDsa(
+      spec.level,
+      message,
+      spec.key.secretKey,
+      context,
     );
-    const verifyMs = timeSync(() =>
-      verify(level, mlSignature, message, pair.publicKey, context),
-    );
+    const verifyMs = await measureSync(() => {
+      if (!verifyMlDsa(spec.level, signature, message, spec.key.publicKey, context)) {
+        throw new Error(`client ${spec.display} verify failed`);
+      }
+    });
+    const signMs = await measureAsync(async () => {
+      await signRootAuthorization({
+        call,
+        level: spec.level,
+        mlDsaSecretKey: spec.key.secretKey,
+        ed25519SecretKey: cosigner.rawSecretKey(),
+        networkPassphrase: NETWORK_PASSPHRASE,
+        expirationLedger: benchExpiration,
+        nonce: 12n,
+      });
+    });
 
-    rows.push({
-      label: `ML-DSA-${level.slice(3)} + Ed25519`,
-      pkBytes: pair.publicKey.length,
-      sigBytes: MlDsaSizes[level].signature,
-      ...hostMetrics,
+    benchmarkRows.push({
+      label: spec.label,
+      operation: "set_budget",
+      pkBytes: spec.key.publicKey.length,
+      sigBytes: MlDsaSizes[spec.level].signature,
+      hostCpuInstructions: hostMetrics.cpuInstructions,
+      readBytes: hostMetrics.readBytes,
+      writeBytes: hostMetrics.writeBytes,
+      feeStroops: hostMetrics.minResourceFeeStroops,
       clientSignMs: signMs,
       clientVerifyMs: verifyMs,
     });
-    console.log(
-      `${level}: ${hostMetrics.hostCpuInstructions} cpu, ` +
-        `${hostMetrics.readBytes} read B, ${hostMetrics.writeBytes} write B, ` +
-        `${hostMetrics.feeStroops} stroop fee`,
-    );
   }
 
-  // The second vault is only used for the pinning proof; keep it out of the
-  // benchmark table so every row names the vault it measured.
-  assert(vault2Id, "vault 2 missing");
+  console.log("PASS Protocol 30 benchmark simulations and client timings collected");
 
-  return rows;
-}
-
-async function main() {
-  const startedAt = new Date().toISOString();
-
-  for (const role of ["aegis-vault", "aegis-merchant", "aegis-fleet"]) {
-    const path = resolve(WASM_DIR, `${role.replaceAll("-", "_")}.wasm`);
-    assert(
-      existsSync(path),
-      `missing ${path}; build the contracts with \`stellar contract build\` first`,
-    );
+  for (const row of benchmarkRows) {
+    assert(typeof row.label === "string" && row.label.length > 0, "benchmark row label");
+    nonNegativeInteger(row.pkBytes, `${row.label} pkBytes`);
+    nonNegativeInteger(row.sigBytes, `${row.label} sigBytes`);
+    nonNegativeInteger(row.hostCpuInstructions, `${row.label} hostCpuInstructions`);
+    nonNegativeInteger(row.readBytes, `${row.label} readBytes`);
+    nonNegativeInteger(row.writeBytes, `${row.label} writeBytes`);
+    numericString(row.feeStroops, `${row.label} feeStroops`);
+    nonNegativeFiniteNumber(row.clientSignMs, `${row.label} clientSignMs`);
+    nonNegativeFiniteNumber(row.clientVerifyMs, `${row.label} clientVerifyMs`);
   }
-  assert(
-    existsSync(resolve(ROOT, "packages/sdk/dist/index.js")),
-    "packages/sdk/dist/index.js is missing; run `npm run build` first",
-  );
 
-  const versionInfo = await assertProtocol30();
-  console.log(
-    `RPC ${RPC_URL} is Protocol ${versionInfo.protocolVersion} ` +
-      `(captive-core ${versionInfo.captiveCoreVersion ?? versionInfo.captive_core_version ?? "?"})`,
-  );
-
-  source = Keypair.fromSecret(loadSourceSecret());
-  await server.getAccount(source.publicKey()).catch(() => {
-    throw new Error(
-      `the source account ${source.publicKey()} is not funded on Testnet`,
-    );
-  });
-  console.log(`deployer: ${source.publicKey()}`);
-
-  ownerClient = new SorobanClient(config, source);
-
-  // --- ephemeral actors ---------------------------------------------------
-  root65 = keygen("Dsa65");
-  root44 = keygen("Dsa44");
-  root87 = keygen("Dsa87");
-  cosigner = Keypair.random();
-  workerA = Keypair.random();
-  workerB = Keypair.random();
-  cosignerPublic = new Uint8Array(cosigner.rawPublicKey());
-  cosignerSecret = new Uint8Array(cosigner.rawSecretKey());
-  const workerAClient = new SorobanClient(config, workerA);
-  const workerBClient = new SorobanClient(config, workerB);
-
-  const funding = [
-    await fundWithFriendbot(workerA, "worker A"),
-    await fundWithFriendbot(workerB, "worker B"),
-  ];
-
-  // --- 1. uploads ---------------------------------------------------------
-  const wasmFiles = {
-    "aegis-vault": resolve(WASM_DIR, "aegis_vault.wasm"),
-    "aegis-merchant": resolve(WASM_DIR, "aegis_merchant.wasm"),
-    "aegis-fleet": resolve(WASM_DIR, "aegis_fleet.wasm"),
+  const finishedAt = new Date().toISOString();
+  const invariantsVerified = {
+    protocolVersion30: versionInfo.protocolVersion === 30,
+    wasmHashesMatchLocalSha256:
+      vaultUpload.returnedHash === vaultUpload.localHash &&
+      merchantUpload.returnedHash === merchantUpload.localHash &&
+      fleetUpload.returnedHash === fleetUpload.localHash,
+    verticalSliceOneInvoiceTwoWorkersOneDebit:
+      settlement.amount === 10_000_000n &&
+      stateAfterDuplicate.spent === 10_000_000n &&
+      merchantBalanceAfterDuplicate === 10_000_000n,
+    duplicateWorkerBRejectedAlreadyPaid22: /Error\(Contract,\s*#22\)(?!\d)/.test(
+      workerBDuplicateError,
+    ),
+    merchantBalanceEqualVaultSpent:
+      merchantBalanceAfterDuplicate === stateAfterDuplicate.spent,
+    muxedDepositRoutedToId42: muxed42 === 5_000_000n,
+    muxedIdZeroUncredited: muxed0 === 0n,
+    workerBSessionFrozenSameLedger:
+      sessionLastModifiedLedgerSeq === freezeResult.ledger &&
+      sessionBView.session.frozen === true &&
+      sessionBView.isActive === false &&
+      /Error\(Contract,\s*#15\)(?!\d)/.test(postFreezeError),
+    fleetExecutableRefTtlExtended:
+      liveUntilAfter > liveUntilBefore && executableRefHash === vaultWasmHash,
+    vault2DetachedToPinnedWasm:
+      modeAfter.variant === "Pinned" && modeAfter.wasmHash === vaultWasmHash,
   };
-  const wasmHashes = {};
-  for (const [role, path] of Object.entries(wasmFiles)) {
-    const wasm = readFileSync(path);
-    const hash = hashHex(wasm);
-    const { returnValue } = await submitOperation(
-      Operation.uploadContractWasm({ wasm }),
-      {
-        label: `upload ${role}.wasm`,
-        contract: role,
-        fn: "uploadContractWasm",
-      },
-    );
-    if (returnValue && returnValue.type === "scvBytes") {
-      const returned = hashHex(scValToBytes(returnValue));
-      assert(
-        returned === hash,
-        `${role}: upload returned ${returned}, file hash is ${hash}`,
-      );
-    }
-    wasmHashes[role] = hash;
-    console.log(`${role} wasm: ${hash}`);
-  }
-  const vaultWasmHash = wasmHashes[VAULT_WASM_ROLE];
-
-  // --- 2. native XLM SAC --------------------------------------------------
-  xlmSac = Asset.native().contractId(NETWORK_PASSPHRASE);
-  console.log(`native XLM SAC: ${xlmSac}`);
-
-  // --- 3. fleet and merchant ---------------------------------------------
-  fleetId = await deployFromWasm({
-    label: "deploy aegis-fleet",
-    contract: "aegis-fleet",
-    wasmHash: wasmHashes["aegis-fleet"],
-    constructorArgs: [
-      mlDsaPublicKey("Dsa65", root65.publicKey),
-      classicalKey("Ed25519", cosignerPublic),
-      u64Arg(60n),
-      stringArg(TAG),
-    ],
-  });
-
-  merchantId = await deployFromWasm({
-    label: "deploy aegis-merchant",
-    contract: "aegis-merchant",
-    wasmHash: wasmHashes["aegis-merchant"],
-    constructorArgs: [addressArg(source.publicKey()), addressArg(xlmSac)],
-  });
-
-  // --- 4. register the shared executable (CAP-85) -------------------------
-  const registerProof = await fleetSign(
-    registerExecutableMessage(TAG, fromHex(vaultWasmHash)),
-    fleetId,
-  );
-  await submitVia(
-    ownerClient,
-    {
-      vault: fleetId,
-      fn: "register_executable",
-      args: [registerProof, stringArg(TAG), bytesArg(fromHex(vaultWasmHash))],
-    },
-    [],
-    {
-      label: "register vault executable tag",
-      contract: fleetId,
-      fn: "register_executable",
-    },
-  );
-
-  // --- 5. four vaults from the same ExternalRef ---------------------------
-  const salt1 = randomBytes(32);
-  const salt2 = randomBytes(32);
-  vault1Id = await deployVaultWithFleet({
-    label: "deploy vault v1",
-    salt: salt1,
-    rootPair: root65,
-  });
-  vault2Id = await deployVaultWithFleet({
-    label: "deploy vault v2 (pinning fixture)",
-    salt: salt2,
-    rootPair: root65,
-  });
-  vault44Id = await deployVaultWithFleet({
-    label: "deploy vault for ML-DSA-44 benchmark",
-    salt: randomBytes(32),
-    rootPair: root44,
-  });
-  vault87Id = await deployVaultWithFleet({
-    label: "deploy vault for ML-DSA-87 benchmark",
-    salt: randomBytes(32),
-    rootPair: root87,
-  });
-
-  // --- 6. fund vault 1 with 4 XLM ----------------------------------------
-  await submitVia(
-    ownerClient,
-    {
-      vault: xlmSac,
-      fn: "transfer",
-      args: [
-        addressArg(source.publicKey()),
-        addressArg(vault1Id),
-        i128Arg(40_000_000n),
-      ],
-    },
-    [],
-    {
-      label: "fund vault 1 with 4 XLM",
-      contract: xlmSac,
-      fn: "transfer",
-    },
-  );
-
-  // --- 7. approve invoice 1 and open two delegated sessions ---------------
-  await submitVaultOwner(
-    approveCall({
-      vault: vault1Id,
-      merchant: merchantId,
-      invoiceId: 1n,
-      token: xlmSac,
-      amount: 10_000_000n,
-      deadline: BigInt(Math.floor(Date.now() / 1000) + 3600),
-      agents: [workerA.publicKey(), workerB.publicKey()],
-    }),
-    root65,
-    {
-      label: "approve invoice 1 for worker A and worker B",
-      contract: vault1Id,
-      fn: "approve_invoice",
-    },
-  );
-
-  const sessionExpiry = (await ownerClient.latestLedger()) + 10_000;
-  for (const [label, worker] of [
-    ["worker A", workerA],
-    ["worker B", workerB],
-  ]) {
-    await submitVaultOwner(
-      registerSessionCall({
-        vault: vault1Id,
-        delegate: worker.publicKey(),
-        perTxCap: 15_000_000n,
-        epochLimit: 30_000_000n,
-        allowedTokens: [xlmSac],
-        allowedDestinations: [merchantId],
-        expiryLedger: sessionExpiry,
-      }),
-      root65,
-      {
-        label: `register session for ${label}`,
-        contract: vault1Id,
-        fn: "register_session",
-      },
-    );
-  }
-
-  // --- 8. vertical slice: one invoice, two workers, one debit ------------
-  const settleA = settleCall({
-    vault: vault1Id,
-    worker: workerA.publicKey(),
-    merchant: encodeMuxedContract(merchantId, 1n),
-    invoiceId: 1n,
-    amount: 10_000_000n,
-  });
-  const workerAExpiry = (await workerAClient.latestLedger()) + 100;
-  const workerAAuth = await signAccountAuthorization({
-    call: settleA,
-    keypair: workerA,
-    networkPassphrase: NETWORK_PASSPHRASE,
-    expirationLedger: workerAExpiry,
-  });
-  const settled = await submitVia(workerAClient, settleA, [workerAAuth], {
-    label: "worker A settles invoice 1",
-    contract: vault1Id,
-    fn: "settle_invoice",
-  });
-  assert(settled.returnValue, "settlement returned no value");
-  const settlement = decodeSettlement(settled.returnValue);
   assert(
-    settlement.invoiceId === 1n && settlement.amount === 10_000_000n,
-    "settlement decoded to a different invoice or amount",
+    Object.values(invariantsVerified).every(Boolean),
+    "all recorded invariants must evaluate to true",
   );
 
-  const stateAfterDebit = decodeVaultState(
-    await readValue(readCall({ vault: vault1Id, fn: "get_state" })),
-  );
-  const merchantBalanceAfterDebit = await readBigInt(
-    merchantBalanceCall({ merchant: merchantId, token: xlmSac }),
-  );
-  const receipt = decodeReceipt(
-    await readValue(
-      merchantReceiptCall({ merchant: merchantId, vault: vault1Id, invoiceId: 1n }),
-    ),
-  );
-  assert(
-    stateAfterDebit.spent === 10_000_000n,
-    `vault spent is ${stateAfterDebit.spent}, expected 10000000`,
-  );
-  assert(
-    merchantBalanceAfterDebit === 10_000_000n,
-    `merchant balance is ${merchantBalanceAfterDebit}, expected 10000000`,
-  );
-  assert(
-    receipt.invoiceId === 1n && receipt.amount === 10_000_000n,
-    "merchant receipt missing or wrong",
-  );
-
-  // --- 9. worker B retries the same invoice: AlreadyPaid (22) ------------
-  const settleB = settleCall({
-    vault: vault1Id,
-    worker: workerB.publicKey(),
-    merchant: encodeMuxedContract(merchantId, 1n),
-    invoiceId: 1n,
-    amount: 10_000_000n,
-  });
-  const workerBExpiry = (await workerBClient.latestLedger()) + 100;
-  const workerBAuth = await signAccountAuthorization({
-    call: settleB,
-    keypair: workerB,
-    networkPassphrase: NETWORK_PASSPHRASE,
-    expirationLedger: workerBExpiry,
-  });
-  const duplicateSimulation = await simulateCall(settleB, [workerBAuth], workerB);
-  assert(
-    rpc.Api.isSimulationError(duplicateSimulation),
-    "worker B's duplicate settlement simulation unexpectedly succeeded",
-  );
-  const duplicateError = duplicateSimulation.error;
-  assert(
-    duplicateError.includes("Error(Contract, #22)"),
-    `expected Error(Contract, #22) for the duplicate, got: ${duplicateError}`,
-  );
-  console.log(`worker B duplicate refused: ${duplicateError.split("\n")[0]}`);
-
-  const stateAfterDuplicate = decodeVaultState(
-    await readValue(readCall({ vault: vault1Id, fn: "get_state" })),
-  );
-  const merchantBalanceAfterDuplicate = await readBigInt(
-    merchantBalanceCall({ merchant: merchantId, token: xlmSac }),
-  );
-  assert(
-    stateAfterDuplicate.spent === 10_000_000n,
-    `duplicate changed spent to ${stateAfterDuplicate.spent}`,
-  );
-  assert(
-    merchantBalanceAfterDuplicate === 10_000_000n,
-    `duplicate changed the merchant balance to ${merchantBalanceAfterDuplicate}`,
-  );
-
-  // --- 10. CAP-84 muxed deposit ------------------------------------------
-  await submitVia(
-    ownerClient,
-    depositMuxedCall({
-      vault: vault1Id,
-      from: source.publicKey(),
-      to: encodeMuxedContract(vault1Id, 42n),
-      token: xlmSac,
-      amount: 5_000_000n,
-    }),
-    [],
-    {
-      label: "deposit 0.5 XLM to muxed id 42",
-      contract: vault1Id,
-      fn: "deposit_muxed",
-    },
-  );
-  const muxed42 = await readBigInt(
-    muxedBalanceCall({ vault: vault1Id, address: vault1Id, id: 42n }),
-  );
-  const muxed0 = await readBigInt(
-    muxedBalanceCall({ vault: vault1Id, address: vault1Id, id: 0n }),
-  );
-  assert(muxed42 === 5_000_000n, `muxed 42 balance is ${muxed42}`);
-  assert(muxed0 === 0n, `muxed 0 balance is ${muxed0}, expected 0`);
-
-  // --- 11. freeze worker B, visible on the next read ---------------------
-  await submitVaultOwner(
-    freezeSessionCall({
-      vault: vault1Id,
-      delegate: workerB.publicKey(),
-      frozen: true,
-    }),
-    root65,
-    {
-      label: "freeze worker B session",
-      contract: vault1Id,
-      fn: "freeze_session",
-    },
-  );
-  const frozenView = decodeSessionView(
-    await readValue(
-      getSessionCall({ vault: vault1Id, delegate: workerB.publicKey() }),
-    ),
-  );
-  assert(
-    frozenView.session.frozen === true,
-    "worker B's session is not frozen after freeze_session",
-  );
-  assert(
-    frozenView.isActive === false,
-    "worker B's session still reports active after freeze_session",
-  );
-
-  // --- 12. CAP-85 reference extension + vault opt-out pinning ------------
-  const extendProof = await fleetSign(
-    extendExecutableRefMessage(TAG, 1000, 50_000),
-    fleetId,
-  );
-  await submitVia(
-    ownerClient,
-    {
-      vault: fleetId,
-      fn: "extend_executable_ref_ttl",
-      args: [extendProof, stringArg(TAG), u32Arg(1000), u32Arg(50_000)],
-    },
-    [],
-    {
-      label: "extend vault executable reference TTL",
-      contract: fleetId,
-      fn: "extend_executable_ref_ttl",
-    },
-  );
-  const refValue = await readValue(
-    readCall({ vault: fleetId, fn: "executable_ref", args: [stringArg(TAG)] }),
-  );
-  const refHash = hashHex(scValToBytes(refValue));
-  assert(
-    refHash === vaultWasmHash,
-    `fleet ref points at ${refHash}, expected ${vaultWasmHash}`,
-  );
-
-  await submitVaultOwner(
-    {
-      vault: vault2Id,
-      fn: "detach_to_pinned_wasm",
-      args: [bytesArg(fromHex(vaultWasmHash))],
-    },
-    root65,
-    {
-      label: "vault 2 detaches and pins to the wasm hash",
-      contract: vault2Id,
-      fn: "detach_to_pinned_wasm",
-    },
-  );
-  const executableMode = await readValue(
-    readCall({ vault: vault2Id, fn: "get_executable_mode" }),
-  );
-  assert(
-    enumVariant(executableMode) === "Pinned",
-    `vault 2 executable mode is ${String(enumVariant(executableMode))}`,
-  );
-  const modeVec = executableMode.value;
-  assert(
-    Array.isArray(modeVec) && modeVec.length === 2,
-    "Pinned executable mode has an unexpected shape",
-  );
-  const pinnedHash = hashHex(scValToBytes(modeVec[1]));
-  assert(
-    pinnedHash === vaultWasmHash,
-    `vault 2 pinned to ${pinnedHash}, expected ${vaultWasmHash}`,
-  );
-
-  // --- 13. host cost benchmark -------------------------------------------
-  const benchmarkRowsResult = await benchmarkRows({
-    vault1Id,
-    vault2Id,
-    vault44Id,
-    vault87Id,
-  });
-
-  const benchmarkDocument = {
+  const proof = {
     status: "testnet_verified",
     network: "testnet",
-    generatedAt: new Date().toISOString(),
-    rows: benchmarkRowsResult,
-  };
-
-  // --- evidence documents -------------------------------------------------
-  const proofDocument = {
-    status: "testnet_verified",
-    network: "testnet",
-    generatedAt: new Date().toISOString(),
-    protocolVersion: PROTOCOL_VERSION,
+    generatedAt: finishedAt,
+    protocolVersion: 30,
     deployerPublicKey: source.publicKey(),
+    rpcOrigin: publicRpcOrigin,
     contracts: {
       "aegis-fleet": {
         contractId: fleetId,
-        wasmHash: wasmHashes["aegis-fleet"],
-        label: "AegisFleet (CAP-85 executable reference owner)",
-        note: `timelock 60s, tag ${TAG}, ${explorerContract(fleetId)}`,
+        wasmHash: fleetWasmHash,
+        label: "AegisPQ fleet manager (CAP-85 executable references)",
+        note: `root Dsa65 + Ed25519, vault tag ${TAG}`,
       },
       "aegis-merchant": {
         contractId: merchantId,
-        wasmHash: wasmHashes["aegis-merchant"],
-        label: "AegisMerchant",
-        note: "admin is the deployer, token is the native XLM SAC",
+        wasmHash: merchantWasmHash,
+        label: "AegisPQ merchant receiver",
+        note: "native XLM SAC receipt book",
       },
       "aegis-vault-v1": {
         contractId: vault1Id,
         wasmHash: vaultWasmHash,
-        label: "AegisVault v1 (CAP-85 ExternalRef)",
-        note: `salt ${toHex(salt1)}, budget 50 XLM, high-value threshold 20 XLM`,
+        label: "aegis-vault v1",
+        note: "deployed by aegis-fleet via CAP-85 ExternalRef; root Dsa65 + Ed25519",
       },
       "aegis-vault-v2": {
         contractId: vault2Id,
         wasmHash: vaultWasmHash,
-        label: "AegisVault v2 (detached and pinned)",
-        note: `salt ${toHex(salt2)}, left the fleet tag with detach_to_pinned_wasm`,
-      },
-      "aegis-vault-dsa44": {
-        contractId: vault44Id,
-        wasmHash: vaultWasmHash,
-        label: "AegisVault benchmark (ML-DSA-44 root)",
-        note: "ephemeral benchmark vault on the same executable tag",
-      },
-      "aegis-vault-dsa87": {
-        contractId: vault87Id,
-        wasmHash: vaultWasmHash,
-        label: "AegisVault benchmark (ML-DSA-87 root)",
-        note: "ephemeral benchmark vault on the same executable tag",
+        label: "aegis-vault v2 (opt-out pinned)",
+        note: "detached from fleet tag to pinned wasm",
       },
       "xlm-sac": {
         contractId: xlmSac,
         label: "native XLM Stellar Asset Contract",
-        note: "CAP-84 muxed transfers and settlement both use this token",
+        note: "Asset.native().contractId(TESTNET)",
       },
     },
     transactions,
-    invariantsVerified: {
-      protocol30: {
-        protocolVersion: PROTOCOL_VERSION,
-        rpc: RPC_URL,
-        captiveCoreVersion:
-          versionInfo.captiveCoreVersion ??
-          versionInfo.captive_core_version ??
-          null,
+    feeSemantics: "feeStroops in transactions records resultXdr.feeCharged (charged inclusion fee + resource fee); minResourceFeeStroops records simulateTransaction.minResourceFee (resource fee only, excluding inclusion fee).",
+    invariantsVerified,
+    evidence: {
+      wasmUploads: {
+        "aegis-vault": {
+          path: vaultUpload.relativePath,
+          wasmHash: vaultWasmHash,
+          localSha256: vaultUpload.localHash,
+          chainReturnedHash: vaultUpload.returnedHash,
+          txHash: vaultUpload.result.hash,
+          ledger: vaultUpload.result.ledger,
+          feeStroops: vaultUpload.result.feeCharged,
+        },
+        "aegis-merchant": {
+          path: merchantUpload.relativePath,
+          wasmHash: merchantWasmHash,
+          localSha256: merchantUpload.localHash,
+          chainReturnedHash: merchantUpload.returnedHash,
+          txHash: merchantUpload.result.hash,
+          ledger: merchantUpload.result.ledger,
+          feeStroops: merchantUpload.result.feeCharged,
+        },
+        "aegis-fleet": {
+          path: fleetUpload.relativePath,
+          wasmHash: fleetWasmHash,
+          localSha256: fleetUpload.localHash,
+          chainReturnedHash: fleetUpload.returnedHash,
+          txHash: fleetUpload.result.hash,
+          ledger: fleetUpload.result.ledger,
+          feeStroops: fleetUpload.result.feeCharged,
+        },
       },
-      wasmUploadHashes: wasmHashes,
-      workerAccountsFunded: Object.fromEntries(
-        funding.map((item) => [item.label, item.status]),
-      ),
-      oneInvoiceTwoWorkersOneDebit: {
+      benchmarkVaults: {
+        "ml-dsa-44": {
+          contractId: vault44Id,
+          wasmHash: vaultWasmHash,
+          rootLevel: "Dsa44",
+        },
+        "ml-dsa-65": {
+          contractId: vault1Id,
+          wasmHash: vaultWasmHash,
+          rootLevel: "Dsa65",
+        },
+        "ml-dsa-87": {
+          contractId: vault87Id,
+          wasmHash: vaultWasmHash,
+          rootLevel: "Dsa87",
+        },
+      },
+      workers: {
+        workerA: workerA.publicKey(),
+        workerB: workerB.publicKey(),
+      },
+      verticalSlice: {
         vault: vault1Id,
         merchant: merchantId,
         invoiceId: "1",
         amountStroops: "10000000",
-        workerA: workerA.publicKey(),
-        workerB: workerB.publicKey(),
-        settlementTx: settled.hash,
-        settledDestination: settlement.destination,
-        duplicateRefused: {
-          worker: workerB.publicKey(),
-          code: VaultError.AlreadyPaid,
-          name: "AlreadyPaid",
-          simulationError: duplicateError,
+        muxedDestination: muxedInvoice1Destination,
+        workerATxHash: workerASettlementResult.hash,
+        workerALedger: workerASettlementResult.ledger,
+        workerAFeeStroops: workerASettlementResult.feeCharged,
+        settlement: {
+          merchant: settlement.merchant,
+          invoiceId: settlement.invoiceId.toString(),
+          token: settlement.token,
+          amount: settlement.amount.toString(),
+          paidAt: settlement.paidAt.toString(),
+          spentAfter: settlement.spentAfter.toString(),
+          budget: settlement.budget.toString(),
+          destination: settlement.destination,
         },
-        spentAfterSettlement: stateAfterDebit.spent.toString(),
-        spentAfterDuplicate: stateAfterDuplicate.spent.toString(),
-        merchantBalanceAfterSettlement: merchantBalanceAfterDebit.toString(),
+        workerBSimulation: {
+          worker: workerB.publicKey(),
+          invoiceId: "1",
+          amountStroops: "10000000",
+          error: workerBDuplicateError,
+          matchedContractError: "Error(Contract, #22)",
+          expectedErrorName: "AlreadyPaid",
+        },
+        vaultStateAfterDuplicate: {
+          token: stateAfterDuplicate.token,
+          budget: stateAfterDuplicate.budget.toString(),
+          spent: stateAfterDuplicate.spent.toString(),
+          highValueThreshold: stateAfterDuplicate.highValueThreshold.toString(),
+          rootLevel: stateAfterDuplicate.rootLevel,
+          ledgerSequence: stateAfterDuplicate.ledgerSequence,
+          ledgerTimestamp: stateAfterDuplicate.ledgerTimestamp.toString(),
+        },
         merchantBalanceAfterDuplicate: merchantBalanceAfterDuplicate.toString(),
         merchantReceipt: {
           invoiceId: receipt.invoiceId.toString(),
+          token: receipt.token,
           amount: receipt.amount.toString(),
           firstSeenAt: receipt.firstSeenAt.toString(),
         },
       },
-      cap84MuxedDeposit: {
-        vault: vault1Id,
+      muxedDeposit: {
+        txHash: depositResult.hash,
+        ledger: depositResult.ledger,
         id: "42",
-        balance: muxed42.toString(),
-        zeroIdBalance: muxed0.toString(),
+        amountStroops: "5000000",
+        muxedBalanceId42: muxed42.toString(),
+        muxedBalanceId0: muxed0.toString(),
       },
-      sameLedgerFreeze: {
-        vault: vault1Id,
+      sessionFreeze: {
+        txHash: freezeResult.hash,
+        ledger: freezeResult.ledger,
         delegate: workerB.publicKey(),
-        frozen: frozenView.session.frozen,
-        isActive: frozenView.isActive,
+        frozen: sessionBView.session.frozen,
+        isActive: sessionBView.isActive,
+        sessionEntryLastModifiedLedgerSeq: sessionLastModifiedLedgerSeq,
+        postFreezeSimulationError: postFreezeError,
+        matchedPostFreezeContractError: "Error(Contract, #15)",
+        expectedPostFreezeErrorName: "SessionFrozen",
       },
-      cap85ExecutablePinning: {
-        fleet: fleetId,
+      fleet: {
         tag: TAG,
-        executableRefHash: refHash,
-        vault: vault2Id,
-        executableMode: enumVariant(executableMode),
-        pinnedWasmHash: pinnedHash,
-        extensionThreshold: 1000,
-        extensionLedger: 50000,
+        executableRefHash,
+        liveUntilLedgerBefore: liveUntilBefore,
+        liveUntilLedgerAfter: liveUntilAfter,
+        liveUntilLedgerDelta: liveUntilAfter - liveUntilBefore,
+        extendTtl: {
+          txHash: extendResult.hash,
+          ledger: extendResult.ledger,
+          threshold: TTL_EXTEND_THRESHOLD,
+          extendTo: TTL_EXTEND_TO,
+        },
+        vault2ExecutableModeBefore: modeBefore,
+        detachTxHash: detachResult.hash,
+        detachLedger: detachResult.ledger,
+        vault2ExecutableModeAfter: modeAfter,
+      },
+      benchmarkSetup: {
+        invoice2ApprovalTxHash: approve2Result.hash,
+        invoice2ApprovalLedger: approve2Result.ledger,
       },
     },
+  };
+
+  const benchmark = {
+    status: "testnet_verified",
+    network: "testnet",
+    generatedAt: finishedAt,
+    iterations: BENCH_ITERATIONS,
+    rows: benchmarkRows,
     notes: [
-      "Every transaction hash above was submitted to Stellar Testnet and polled to SUCCESS.",
-      "Worker B's duplicate is a simulation, not a submitted transaction: the ledger refuses it with AlreadyPaid before any transfer.",
-      "The fleet upgrade proposal path is timelocked and signs the ledger's own timestamp; this run exercises the deterministic owner paths (register, extend, deploy) and the vault's own opt-out pinning instead of guessing a ledger timestamp.",
-      "No secret key, seed, or mnemonic is present in this document; actors are ephemeral and only public keys are recorded.",
+      "Host CPU instructions, read bytes, write bytes and feeStroops are from real Soroban Testnet RPC simulateTransaction calls (minResourceFee, excluding inclusion fee).",
+      "Ed25519 rows report both worker settle_invoice (account auth + token SAC transfer + merchant record_receipt) and source deposit_muxed (single persistent entry write) so writes are never compared blindly across dissimilar operations.",
+      "ML-DSA rows simulate the owner set_budget(60000000) call with ML-DSA + Ed25519 root __check_auth authorization on each deployed vault.",
+      "Client sign/verify medians use 10 iterations: Ed25519 keypair sign/verify and ML-DSA root authorization entry signing plus FIPS 204 verification via @aegispq/sdk.",
     ],
   };
 
-  writeJson(PROOF_PATH, proofDocument);
-  writeJson(WEB_PROOF_PATH, proofDocument);
-  writeJson(BENCH_PATH, benchmarkDocument);
-  writeJson(WEB_BENCH_PATH, benchmarkDocument);
+  const proofPaths = [
+    resolve(ROOT, "evidence/testnet/proof.json"),
+    resolve(ROOT, "apps/web/public/data/proof.json"),
+  ];
+  const benchmarkPaths = [
+    resolve(ROOT, "evidence/testnet/benchmark.json"),
+    resolve(ROOT, "apps/web/public/data/benchmark.json"),
+  ];
 
-  // Keep the local benchmark file's real host block in sync with this run.
-  let localBenchmark = {
-    schema: "aegispq.bench.v1",
-    generatedAt: startedAt,
-    network: "testnet",
-    mode: "host",
-    iterations: BENCH_ITERATIONS,
-    rows: [],
-    notes: [],
-  };
-  try {
-    localBenchmark = JSON.parse(readFileSync(LOCAL_BENCH_PATH, "utf8"));
-  } catch {
-    // A missing local file is replaced, not fabricated: the host block below is
-    // the real measurement from this run.
+  for (const outputPath of [...proofPaths, ...benchmarkPaths]) {
+    mkdirSync(dirname(outputPath), { recursive: true });
   }
-  localBenchmark.mode = "host";
-  localBenchmark.network = "testnet";
-  localBenchmark.host = {
+  for (const outputPath of proofPaths) {
+    writeFileSync(outputPath, `${JSON.stringify(proof, null, 2)}\n`);
+  }
+  for (const outputPath of benchmarkPaths) {
+    writeFileSync(outputPath, `${JSON.stringify(benchmark, null, 2)}\n`);
+  }
+
+  const resultsPath = resolve(ROOT, "benches/results.json");
+  const results = existsSync(resultsPath)
+    ? JSON.parse(readFileSync(resultsPath, "utf8"))
+    : { schema: "aegispq.bench.v1" };
+  results.host = {
     status: "testnet_verified",
     network: "testnet",
-    generatedAt: benchmarkDocument.generatedAt,
-    rpc: RPC_URL,
-    protocolVersion: PROTOCOL_VERSION,
-    iterations: BENCH_ITERATIONS,
-    rows: benchmarkRowsResult.map((row) => ({
-      variant: row.label,
-      cpuInstructions: row.hostCpuInstructions,
-      diskReadBytes: row.readBytes,
-      writeBytes: row.writeBytes,
-      minResourceFeeStroops: row.feeStroops,
-    })),
+    generatedAt: finishedAt,
+    rows: benchmarkRows,
   };
-  writeJson(LOCAL_BENCH_PATH, localBenchmark);
+  mkdirSync(dirname(resultsPath), { recursive: true });
+  writeFileSync(resultsPath, `${JSON.stringify(results, null, 2)}\n`);
 
-  console.log("");
-  console.log("AegisPQ Testnet proof complete");
-  console.log(`  fleet:       ${fleetId}`);
-  console.log(`  merchant:    ${merchantId}`);
-  console.log(`  vault v1:    ${vault1Id}`);
-  console.log(`  vault v2:    ${vault2Id}`);
-  console.log(`  transactions:${transactions.length}`);
-  console.log(`  settlement:  ${settled.hash}`);
-  console.log(`  duplicate:   Error(Contract, #22) AlreadyPaid`);
-  console.log(`  benchmark:   ${benchmarkRowsResult.length} rows`);
+  console.log("PASS Testnet proof verified");
+  console.log(`  aegis-fleet        ${fleetId}`);
+  console.log(`  aegis-merchant     ${merchantId}`);
+  console.log(`  aegis-vault-v1     ${vault1Id}`);
+  console.log(`  aegis-vault-v2     ${vault2Id}`);
+  console.log(`  xlm-sac            ${xlmSac}`);
+  console.log(`  transactions       ${transactions.length}`);
+  console.log(`  wrote ${proofPaths[0]}`);
+  console.log(`  wrote ${proofPaths[1]}`);
+  console.log(`  wrote ${benchmarkPaths[0]}`);
+  console.log(`  wrote ${benchmarkPaths[1]}`);
+  console.log(`  updated ${resultsPath}`);
 }
 
-// The script is a top-level await-free main so a failure always exits non-zero
-// after printing one line of context.
-let source;
-let ownerClient;
-let xlmSac;
-let fleetId;
-let merchantId;
-let vault1Id;
-let vault2Id;
-let vault44Id;
-let vault87Id;
-let root65;
-let root44;
-let root87;
-let cosigner;
-let cosignerPublic;
-let cosignerSecret;
-let workerA;
-let workerB;
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-main().catch((error) => {
-  const message = error instanceof Error ? error.stack ?? error.message : String(error);
-  console.error(`FAILED: ${message}`);
-  process.exit(1);
-});
+if (isDirectRun) {
+  const entry = process.argv.includes("--self-check") ? runSelfCheck : main;
+  entry().catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`FAILED: ${redactRpcUrl(message)}`);
+    process.exit(1);
+  });
+}

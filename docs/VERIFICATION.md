@@ -121,27 +121,30 @@ Two measurements are provided:
 
 2. **Live Stellar Testnet Protocol 30 host RPC simulation** (`node scripts/testnet_prove.mjs` -> `evidence/testnet/benchmark.json`):
 
-| Scheme / Operation | pk (B) | sig (B) | Host CPU insns | Read (B) | Write (B) | Fee (stroops) |
-|--------------------|--------|---------|----------------|----------|-----------|---------------|
-| `Ed25519` (worker `settle_invoice`) | 32 | 64 | 3,252,928 | 144 | 4,500 | 135,665 |
-| `ML-DSA-44 + Ed25519` (root `set_budget`) | 1,312 | 2,420 | 4,375,559 | 0 | 2,032 | 18,681 |
-| `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,434,634 | 0 | 2,672 | 21,397 |
-| `ML-DSA-87 + Ed25519` (root `set_budget`) | 2,592 | 4,627 | 7,162,321 | 0 | 3,312 | 25,342 |
+| Scheme / Operation | pk (B) | sig (B) | Host CPU insns | Read (B) | Write (B) | `minResourceFee` (stroops) |
+|--------------------|--------|---------|----------------|----------|-----------|----------------------------|
+| `Ed25519` (worker `settle_invoice`) | 32 | 64 | 3,245,981 | 144 | 4,500 | 136,212 |
+| `Ed25519` (source `deposit_muxed`) | 32 | 64 | 1,256,826 | 144 | 524 | 71,092 |
+| `ML-DSA-44 + Ed25519` (root `set_budget`) | 1,312 | 2,420 | 4,375,559 | 0 | 2,032 | 18,711 |
+| `ML-DSA-65 + Ed25519` (root `set_budget`) | 1,952 | 3,309 | 5,435,206 | 0 | 2,672 | 21,427 |
+| `ML-DSA-87 + Ed25519` (root `set_budget`) | 2,592 | 4,627 | 7,162,893 | 0 | 3,312 | 25,372 |
 
 No host number is estimated; every host row comes directly from live `simulateTransaction` on `https://soroban-testnet.stellar.org`.
 
 ## Testnet status (Live Verified — Protocol 30)
 
-Executed via `node scripts/testnet_prove.mjs` against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, ledgers `6250946–6250965`). Full machine-readable evidence is committed at `evidence/testnet/proof.json` and `evidence/testnet/benchmark.json`:
+Executed via `node scripts/testnet_prove.mjs` against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, ledgers `6251153–6251172`). Full machine-readable evidence is committed at `evidence/testnet/proof.json` and `evidence/testnet/benchmark.json`:
 
-- `aegis-fleet`: `CA7OKALU7W3ENGGYQDBAN4V2J2TEN6ZG5KLTDGWOULKHTM5HI2CO5SXQ`
-- `aegis-merchant`: `CBZUZGLNX2TTLH3A6MK6FIOUVOKKVSA3GUHXPZLTE76PXXIAP2LPJBTI`
-- `aegis-vault-v1` (CAP-85 `ExternalRef`): `CDKZAASQ4R3RTMXKQ2IYH3DDQWZXYM6QWC5IFTLWTPWHFJYKZGFU2RJ3`
-- `aegis-vault-v2` (CAP-85 `Pinned` opt-out): `CAU7CMK66YITF3U4KHS7VXBRMSDMWDQOJGFSJXGCLA6WRUDXLLJPN2N2`
-- Worker A `settle_invoice #1`: `0999921d9464c5dec8f1ae2d80cc75e8d2bd47f861fc228fed570a26507ea233` (`SUCCESS`, ledger `6250959`)
-- Worker B duplicate `settle_invoice #1`: `HostError: Error(Contract, #22)` (`AlreadyPaid`)
-- CAP-84 `deposit_muxed` `W...(id=42)`: `01f3cca44a2a0baf1c57e4edf91a827ab322225edc9b4a3f6d52320dd7aab56a` (ledger `6250960`)
-- Same-ledger `freeze_session`: `d792cc0799001eeff732bc6c6b38ea3cd4c1a47c339711c5dad0b6580ccfe908` (ledger `6250961`)
+- `aegis-fleet`: `CBLH5ZVGJPMRG3YCQYLN26JCCFCRSMNA7LSR5ECTEBNNKU2VMG6UMUY5`
+- `aegis-merchant`: `CDFXMEVYZIB67YPEC3ZPVZSQKCAXQ3YRFJZB3572QS7UOBCHT3FJAFIW`
+- `aegis-vault-v1` (CAP-85 `ExternalRef`): `CABRFNYOXCBPEGFODJCYJ3C7DQQPBTINLWUEDIHEAQSDYVMHB2XHFAGN`
+- `aegis-vault-v2` (CAP-85 `Pinned` opt-out): `CAYHJYXIPTTROR5CNDDYFU5Y5GKE2WLETS5BD57FDDBIR4O3IDTECUMY`
+- Worker A `settle_invoice #1`: `0c7adc29dae3cee73debb72e73a7dc12d9175cfd7c0b549726fea4a2d4e1794d` (`SUCCESS`, ledger `6251165`, `feeCharged` `409904` stroops)
+- Worker B duplicate `settle_invoice #1` (pre-freeze): `HostError: Error(Contract, #22)` (`AlreadyPaid`), `vault.spent` unchanged at `10000000`
+- CAP-84 `deposit_muxed` `W...(id=42)`: `4e1d495b99dbef4978a9ed997998f3126254f352b8ca1910ec522e8b7f303ea7` (ledger `6251166`)
+- Emergency `freeze_session`: `54bc0d9227c9c3e56e6b72dab73bb33ed740525e501f9bb1add45f2a2a3212a2` (`lastModifiedLedgerSeq == 6251167`), followed by post-freeze Worker B rejection `HostError: Error(Contract, #15)` (`SessionFrozen`)
+- CAP-85 `extend_executable_ref_ttl`: `4c5193cbbdb1ad4720c7e9eec496e7a4ede3047f4e0c9fd5a981b92856217004` (`liveUntilLedgerSeq` `6372117` -> `7251168`, ledger `6251168`)
+- CAP-85 `detach_to_pinned_wasm`: `98d43f11c9a5083fd499ff0f1151159e629c108c2c7203164ec7eb137693ba43` (`Attached` -> `Pinned`, ledger `6251169`)
 
 Operators can re-run or extend with their own funded key via `scripts/testnet_prove.mjs` or the CLI:
 

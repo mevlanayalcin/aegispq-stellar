@@ -75,12 +75,13 @@ check_testnet_proof() {
     const bench = JSON.parse(fs.readFileSync("evidence/testnet/benchmark.json", "utf8"));
     if (proof.status !== "testnet_verified" || proof.protocolVersion !== 30) process.exit(2);
     if (!proof.contracts["aegis-vault-v1"]?.contractId?.startsWith("C")) process.exit(3);
-    if (!proof.invariantsVerified?.oneInvoiceTwoWorkersOneDebit) process.exit(4);
-    if (bench.status !== "testnet_verified" || bench.rows.length !== 4) process.exit(5);
-    console.log("contracts:", Object.keys(proof.contracts).length, "txs:", proof.transactions.length);
+    if (!proof.invariantsVerified?.verticalSliceOneInvoiceTwoWorkersOneDebit) process.exit(4);
+    if (proof.evidence?.sessionFreeze?.matchedPostFreezeContractError !== "Error(Contract, #15)") process.exit(4);
+    if (bench.status !== "testnet_verified" || bench.rows.length < 4) process.exit(5);
+    console.log("contracts:", Object.keys(proof.contracts).length, "txs:", proof.transactions.length, "benchRows:", bench.rows.length);
   '
   if [ "${AEGISPQ_OFFLINE:-0}" != "1" ] && command -v curl >/dev/null 2>&1; then
-    local settle_tx="0999921d9464c5dec8f1ae2d80cc75e8d2bd47f861fc228fed570a26507ea233"
+    local settle_tx="0c7adc29dae3cee73debb72e73a7dc12d9175cfd7c0b549726fea4a2d4e1794d"
     local rpc_resp
     if rpc_resp=$(curl -sf -m 8 -X POST https://soroban-testnet.stellar.org \
       -H "Content-Type: application/json" \

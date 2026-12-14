@@ -103,20 +103,20 @@ if (stellar.status === 0) {
   );
 }
 
-if (process.env.AEGISPQ_TESTNET_VAULT && process.env.AEGISPQ_TESTNET_SECRET) {
+if (process.env.AEGISPQ_TESTNET_VAULT || process.env.AEGISPQ_OFFLINE !== "1") {
   items.push(
-    skip(
-      "Testnet deploy/settle",
-      "scripts/demo.sh --testnet",
-      "external run not part of this offline evidence pass; see docs/VERIFICATION.md",
+    run(
+      "Testnet proof check",
+      "node",
+      ["-e", "const fs=require('fs');const p=JSON.parse(fs.readFileSync('evidence/testnet/proof.json','utf8'));if(p.status!=='testnet_verified')process.exit(1);console.log('verified contracts:',Object.keys(p.contracts).length,'txs:',p.transactions.length);"],
     ),
   );
 } else {
   items.push(
     skip(
-      "Testnet deploy/settle",
-      "scripts/demo.sh --testnet",
-      "no funded Testnet key configured; no transaction was submitted and no chain value is claimed",
+      "Testnet proof check",
+      "node scripts/testnet_prove.mjs",
+      "skipped in offline mode (AEGISPQ_OFFLINE=1)",
     ),
   );
 }
