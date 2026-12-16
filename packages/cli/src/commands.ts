@@ -34,6 +34,7 @@ import {
   revokeInvoiceCall,
   revokeSessionCall,
   settleCall,
+  VaultError,
   type SettlementReceipt,
 } from "@aegispq/sdk";
 import {
@@ -115,15 +116,41 @@ export function dryRun(args: ParsedArgs): CommandResult {
   const amount = integer(args, "amount");
   const token = optional(args, "token") ?? state.token;
 
+  let policyMerchant = merchant;
+  if (merchant.startsWith("W")) {
+    let decoded;
+    try {
+      decoded = decodeMuxedContract(merchant);
+    } catch {
+      const payload = {
+        allowed: false,
+        code: "NotAMuxedContractStrkey",
+        numeric: VaultError.NotAMuxedContractStrkey,
+        reason: "invalid muxed contract destination (W...)",
+      };
+      return denied(payload, `denied: ${payload.code} (${payload.numeric}) - ${payload.reason}`);
+    }
+    if (decoded.id !== invoiceId) {
+      const payload = {
+        allowed: false,
+        code: "MuxedIdMismatch",
+        numeric: VaultError.MuxedIdMismatch,
+        reason: `muxed destination encodes invoice ${decoded.id}, request used ${invoiceId}`,
+      };
+      return denied(payload, `denied: ${payload.code} (${payload.numeric}) - ${payload.reason}`);
+    }
+    policyMerchant = decoded.contract;
+  }
+
   const decision = evaluateSettlement(
-    { worker, merchant, invoiceId, token, amount },
-    settlementContext({ state, merchant, invoiceId, worker }),
+    { worker, merchant: policyMerchant, invoiceId, token, amount },
+    settlementContext({ state, merchant: policyMerchant, invoiceId, worker }),
   );
 
   if (decision.allowed) {
     return ok(
       { allowed: true, remainingAfter: (BigInt(state.budget) - BigInt(state.spent) - amount).toString() },
-      `allowed: ${amount} stroops to ${merchant} for invoice ${invoiceId}`,
+      `allowed: ${amount} stroops to ${policyMerchant} for invoice ${invoiceId}`,
     );
   }
   return denied(
@@ -185,7 +212,13 @@ export async function receipt(args: ParsedArgs): Promise<CommandResult> {
     const state = parseState(readFileSync(statePath, "utf8"), statePath);
     const record = state.receipts?.find(
       (entry) =>
-        entry.payerVault === vault && BigInt(entry.invoiceId) === invoiceId,
+        entry.payerVault === vault &&
+        BigInt(entry.invoiceId) === invoiceId &&
+        (entry.merchant
+          ? entry.merchant === merchant
+          : state.invoices.some(
+              (inv) => inv.merchant === merchant && BigInt(inv.invoiceId) === invoiceId,
+            )),
     );
     if (!record) return denied({ receipt: null }, "no receipt for this invoice");
     return ok(record, `receipt: ${record.amount} stroops for invoice ${invoiceId}`);

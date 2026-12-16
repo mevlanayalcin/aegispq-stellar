@@ -111,10 +111,10 @@
                   "address": "CAYIPMU3AJSLOKQJ3KQA45OW2NK5LWVR46HW6SOZAJIX4MSJTIE76YTG"
                 },
                 {
-                  "i128": "20712038"
+                  "i128": "43324556"
                 },
                 {
-                  "u64": "1700634638"
+                  "u64": "1700637438"
                 },
                 {
                   "vec": [
@@ -149,7 +149,7 @@
                   "u64": "1"
                 },
                 {
-                  "i128": "20712038"
+                  "i128": "43324556"
                 }
               ]
             }
@@ -180,10 +180,10 @@
                   "address": "CAYIPMU3AJSLOKQJ3KQA45OW2NK5LWVR46HW6SOZAJIX4MSJTIE76YTG"
                 },
                 {
-                  "i128": "12219822"
+                  "i128": "32558128"
                 },
                 {
-                  "u64": "1700665452"
+                  "u64": "1700689613"
                 },
                 {
                   "vec": [
@@ -199,34 +199,7 @@
         }
       ]
     ],
-    [
-      [
-        "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4",
-        {
-          "function": {
-            "contract_fn": {
-              "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAK3IM",
-              "function_name": "settle_invoice",
-              "args": [
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4"
-                },
-                {
-                  "address": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAJURM"
-                },
-                {
-                  "u64": "2"
-                },
-                {
-                  "i128": "12219822"
-                }
-              ]
-            }
-          },
-          "sub_invocations": []
-        }
-      ]
-    ],
+    [],
     [],
     [],
     []
@@ -234,7 +207,7 @@
   "ledger": {
     "protocol_version": 30,
     "sequence_number": 100,
-    "timestamp": 1700060652,
+    "timestamp": 1700084813,
     "network_id": "0202020202020202020202020202020202020202020202020202020202020202",
     "base_reserve": 0,
     "min_persistent_entry_ttl": 4096,
@@ -353,7 +326,7 @@
                       "symbol": "amount"
                     },
                     "val": {
-                      "i128": "20712038"
+                      "i128": "43324556"
                     }
                   },
                   {
@@ -361,7 +334,7 @@
                       "symbol": "first_seen_at"
                     },
                     "val": {
-                      "u64": "1700029838"
+                      "u64": "1700032638"
                     }
                   },
                   {
@@ -370,69 +343,6 @@
                     },
                     "val": {
                       "u64": "1"
-                    }
-                  },
-                  {
-                    "key": {
-                      "symbol": "token"
-                    },
-                    "val": {
-                      "address": "CAYIPMU3AJSLOKQJ3KQA45OW2NK5LWVR46HW6SOZAJIX4MSJTIE76YTG"
-                    }
-                  }
-                ]
-              }
-            }
-          },
-          "ext": "v0"
-        },
-        "live_until": 4195
-      },
-      {
-        "entry": {
-          "last_modified_ledger_seq": 0,
-          "data": {
-            "contract_data": {
-              "ext": "v0",
-              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4",
-              "key": {
-                "vec": [
-                  {
-                    "symbol": "Receipt"
-                  },
-                  {
-                    "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAK3IM"
-                  },
-                  {
-                    "u64": "2"
-                  }
-                ]
-              },
-              "durability": "persistent",
-              "val": {
-                "map": [
-                  {
-                    "key": {
-                      "symbol": "amount"
-                    },
-                    "val": {
-                      "i128": "12219822"
-                    }
-                  },
-                  {
-                    "key": {
-                      "symbol": "first_seen_at"
-                    },
-                    "val": {
-                      "u64": "1700060652"
-                    }
-                  },
-                  {
-                    "key": {
-                      "symbol": "invoice_id"
-                    },
-                    "val": {
-                      "u64": "2"
                     }
                   },
                   {
@@ -539,7 +449,7 @@
                       "symbol": "amount"
                     },
                     "val": {
-                      "i128": "20712038"
+                      "i128": "43324556"
                     }
                   },
                   {
@@ -547,7 +457,7 @@
                       "symbol": "deadline"
                     },
                     "val": {
-                      "u64": "1700634638"
+                      "u64": "1700637438"
                     }
                   },
                   {
@@ -571,7 +481,7 @@
                       "symbol": "paid_at"
                     },
                     "val": {
-                      "u64": "1700029838"
+                      "u64": "1700032638"
                     }
                   },
                   {
@@ -638,7 +548,7 @@
                       "symbol": "amount"
                     },
                     "val": {
-                      "i128": "12219822"
+                      "i128": "32558128"
                     }
                   },
                   {
@@ -646,7 +556,7 @@
                       "symbol": "deadline"
                     },
                     "val": {
-                      "u64": "1700665452"
+                      "u64": "1700689613"
                     }
                   },
                   {
@@ -670,7 +580,7 @@
                       "symbol": "paid_at"
                     },
                     "val": {
-                      "u64": "1700060652"
+                      "u64": "0"
                     }
                   },
                   {
@@ -678,7 +588,7 @@
                       "symbol": "status"
                     },
                     "val": {
-                      "u32": 1
+                      "u32": 0
                     }
                   },
                   {
@@ -794,7 +704,7 @@
                       "symbol": "window_spent"
                     },
                     "val": {
-                      "i128": "32931860"
+                      "i128": "43324556"
                     }
                   },
                   {
@@ -930,7 +840,7 @@
                         ]
                       },
                       "val": {
-                        "i128": "32931860"
+                        "i128": "43324556"
                       }
                     },
                     {
@@ -1023,26 +933,6 @@
               "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4",
               "key": {
                 "ledger_key_nonce": {
-                  "nonce": "1033654523790656264"
-                }
-              },
-              "durability": "temporary",
-              "val": "void"
-            }
-          },
-          "ext": "v0"
-        },
-        "live_until": 6312099
-      },
-      {
-        "entry": {
-          "last_modified_ledger_seq": 0,
-          "data": {
-            "contract_data": {
-              "ext": "v0",
-              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4",
-              "key": {
-                "ledger_key_nonce": {
                   "nonce": "5541220902715666415"
                 }
               },
@@ -1079,7 +969,7 @@
                       "symbol": "amount"
                     },
                     "val": {
-                      "i128": "32931860"
+                      "i128": "43324556"
                     }
                   },
                   {
@@ -1131,7 +1021,7 @@
                       "symbol": "amount"
                     },
                     "val": {
-                      "i128": "67068140"
+                      "i128": "56675444"
                     }
                   },
                   {

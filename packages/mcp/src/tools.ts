@@ -86,7 +86,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "submit_payment",
     description:
-      "Settle one owner-approved invoice. Refuses when the policy check denies, when the amount exceeds the server's per-transaction ceiling, or when no worker key is configured.",
+      "Settle one owner-approved invoice. Evaluates the local policy mirror before submission when AEGISPQ_STATE is set (the on-chain vault enforces every policy invariant regardless), enforces AEGISPQ_MAX_PER_TX when configured, and requires a worker keystore.",
     inputSchema: {
       type: "object",
       properties: {
@@ -404,7 +404,13 @@ async function getReceipt(
     const state = stateFor(ctx);
     const record = state.receipts?.find(
       (entry) =>
-        entry.payerVault === vault && BigInt(entry.invoiceId) === invoiceId,
+        entry.payerVault === vault &&
+        BigInt(entry.invoiceId) === invoiceId &&
+        (entry.merchant
+          ? entry.merchant === merchant
+          : state.invoices.some(
+              (inv) => inv.merchant === merchant && BigInt(inv.invoiceId) === invoiceId,
+            )),
     );
     return {
       text: JSON.stringify({ receipt: record ?? null }),

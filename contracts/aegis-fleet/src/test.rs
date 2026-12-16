@@ -358,37 +358,43 @@ fn test_forced_upgrade_rejected() {
     f.propose("aegis-vault-v1", &next).unwrap().unwrap();
     assert_eq!(f.client().executable_ref(&f.tag()), Some(hash.hash.clone()));
 
-    // The fleet exposes no entrypoint that takes another contract's address and
-    // rewrites its executable. The only executable controls are these, and each
-    // one changes the fleet's own reference or deploys a new instance. A vault
-    // that has pinned itself is therefore unreachable from here by construction.
-    let source = std::include_str!("lib.rs");
-    let has_forced_upgrade_entrypoint = source.contains("fn force_upgrade")
-        || source.contains("fn set_executable_for")
-        || source.contains("fn upgrade_vault(");
-    assert!(
-        !has_forced_upgrade_entrypoint,
-        "the fleet must not expose an entrypoint that rewrites a vault's executable"
-    );
-
-    // `deploy_vault` only creates new instances and cannot target an existing
-    // contract: it derives the address from this fleet's address and the salt.
+    // `deploy_vault` only creates new instances from `(fleet, salt)` and cannot target
+    // or overwrite an existing contract (like a pinned vault). Calling it with a valid
+    // owner proof deploys a fresh contract address != fleet, and a second deploy on the
+    // same salt fails even with a fresh owner proof.
     let salt = [7u8; 32];
     let args = soroban_sdk::Vec::new(&f.env);
     let message = deploy_message(&f.env, &salt, &args);
     let proof = f.sign(&message);
     let deployed = f
         .client()
-        .try_deploy_vault(&proof, &BytesN::from_array(&f.env, &salt), &args);
-    let _ = deployed;
+        .try_deploy_vault(&proof, &BytesN::from_array(&f.env, &salt), &args)
+        .expect("deploy_vault with valid proof must succeed")
+        .expect("deploy_vault must return contract address");
+    assert_ne!(deployed, f.fleet);
+    assert_eq!(f.client().nonce(), 3);
+
+    // Re-deploying at the same salt with a fresh valid proof cannot overwrite.
+    let repeat_proof = f.sign(&message);
+    let repeat = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        f.client()
+            .try_deploy_vault(&repeat_proof, &BytesN::from_array(&f.env, &salt), &args)
+    }));
+    assert!(
+        !matches!(repeat, Ok(Ok(Ok(_)))),
+        "deploy_vault must not overwrite an existing deployed instance"
+    );
+
     let unproven_salt = [8u8; 32];
     // A proof over a different salt is not a proof for this deployment.
     let unproven_message = deploy_message(&f.env, &[9u8; 32], &args);
     let wrong = f.sign(&unproven_message);
+    let nonce_before = f.client().nonce();
     let refused =
         f.client()
             .try_deploy_vault(&wrong, &BytesN::from_array(&f.env, &unproven_salt), &args);
     assert!(refused.is_err(), "a deploy must carry the owner's proof");
+    assert_eq!(f.client().nonce(), nonce_before);
 }
 
 #[test]

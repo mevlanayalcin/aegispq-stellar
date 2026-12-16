@@ -16,7 +16,7 @@ matrix cannot drift away from the code.
 | 8 | Per-transaction cap bypass by splitting | Spend cap integrity | `per_tx_cap` enforced on every settlement; checked i128 arithmetic | `proptest_per_tx_cap_never_exceeded` |
 | 9 | Fixed 24 h window limit bypass at the timestamp edge | Epoch accounting | Fixed 86,400 s window keyed on `env.ledger().timestamp()`; boundary ledgers tested | `proptest_epoch_24h_limit_holds` |
 | 10 | Expired session still authorizes | Expiry enforcement | `expiry_ledger` compared with the current ledger, fail closed | `test_expired_session_rejected` |
-| 11 | Frozen or revoked session transacts before propagation | Instant revocation | Root `freeze_session` takes effect in the same ledger; no timelock | `test_frozen_session_rejected_same_ledger` |
+| 11 | Frozen or revoked session transacts before propagation | Instant revocation | Root `freeze_session` / `revoke_session` take effect in the same ledger without a timelock; revoked sessions cannot be unfrozen (new delegation requires root AND-mode `register_session`) | `test_frozen_session_rejected_same_ledger` |
 | 12 | Muxed sub-account accounting collision | CAP-84 keying | Storage keyed by `(muxed.address(), muxed.id())`, never by a raw muxed value | `test_muxed_id_collision_isolated` |
 | 13 | Muxed strkey spoofing or wrong prefix | Address validation | Parse through the contract's muxed address type and require the `W…` form | `test_muxed_strkey_validation` |
 | 14 | Fleet forces an unreviewed upgrade onto a vault | Opt-out guarantee | `detach_to_pinned_wasm` per vault; upgrades require a timelock and a root proposal signature | `test_forced_upgrade_rejected` |

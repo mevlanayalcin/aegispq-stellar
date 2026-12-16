@@ -58,11 +58,20 @@ It is enforced in the contract, not in a server:
 | `evidence/testnet/proof.json` | Verified live Stellar Testnet (Protocol 30) deployment, settlement, duplicate rejection, CAP-84/CAP-85 TXs |
 | Live Dashboard | [https://mevlanayalcin.github.io/aegispq-stellar/](https://mevlanayalcin.github.io/aegispq-stellar/) |
 
-## Quick start
+## How to run
 
-Prerequisites: Node 22+, Rust 1.100.1, `wasm32v1-none`, and (for wasm builds)
-`stellar-cli 30.0.1`. On a cold Cargo cache, run `cargo fetch --locked` once
-before offline checks (`cargo test --workspace --offline`).
+Prerequisites: Node 22+, Rust 1.100.1, `wasm32v1-none`, and (for WASM builds) `stellar-cli 30.0.1`. On a cold Cargo cache, run `cargo fetch --locked` once before offline checks (`cargo test --workspace --offline`). See also [`AGENTS.md`](AGENTS.md) for machine-readable entrypoints.
+
+**Environment variables (no secrets required for demo, tests, or judge verification):**
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `AEGISPQ_OFFLINE` | unset (`0`) | Set `1` to skip the live Soroban RPC / Horizon network lookup (`SKIPPED` exit cleanly) |
+| `STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org` | Soroban RPC endpoint for live inspection & proof verification |
+| `STELLAR_HORIZON_URL` | `https://horizon-testnet.stellar.org` | Archival Horizon fallback endpoint for `check-testnet-proof.mjs --live` |
+| `AEGISPQ_STATE` | unset | Path to offline vault state JSON (`tests/fixtures/state.json`) for the MCP server |
+| `AEGISPQ_KEYSTORE` | unset | Worker keystore directory (only needed for `aegispq-mcp` `submit_payment` writes) |
+| `AEGISPQ_MAX_PER_TX` | unset | Optional hard per-transaction stroops ceiling enforced by the MCP server |
 
 ```bash
 git clone https://github.com/mevlanayalcin/aegispq-stellar
@@ -71,13 +80,9 @@ npm install
 ./scripts/demo.sh
 ```
 
-The demo builds the SDK, CLI, MCP server and web app, runs the contract tests and
-the TypeScript tests, generates an owner keystore, dry-runs the policy against an
-offline fixture, runs the two-worker slice and prints the Protocol 30 cost table.
-To reproduce the live Stellar Testnet deployment yourself with a funded Testnet
-key, run `node scripts/testnet_prove.mjs`.
+The demo builds the SDK, CLI, MCP server and web app, runs the contract tests and the TypeScript tests, generates an owner keystore, dry-runs the policy against an offline fixture, runs the two-worker slice and prints the Protocol 30 cost table. To launch the interactive evidence UI locally run `npm run dev -w @aegispq/web`; to reproduce a full live Stellar Testnet deployment with your own funded Testnet keypair, run `node scripts/testnet_prove.mjs`.
 
-For the reviewer matrix:
+For the automated judge verification matrix (single command):
 
 ```bash
 ./tests/verify_judges.sh
@@ -86,9 +91,9 @@ For the reviewer matrix:
 Latest verified run (with live Testnet RPC + committed `evidence/testnet/proof.json`, `16 PASS, 0 FAIL, 0 SKIPPED`):
 
 - 44 contract tests (`aegis-vault` 31, `aegis-merchant` 5, `aegis-fleet` 8) + `cargo clippy --all-targets -- -D warnings` clean
-- 76 TypeScript tests (`@aegispq/sdk` 47, `@aegispq/cli` 11, `@aegispq/mcp` 13, `@aegispq/web` 5) + `threat-matrix.mjs` 21/21
+- 81 TypeScript tests (`@aegispq/sdk` 47, `@aegispq/cli` 15, `@aegispq/mcp` 14, `@aegispq/web` 5) + `threat-matrix.mjs` 21/21
 - All 3 release WASMs (`vault` 38,871 B, `merchant` 6,864 B, `fleet` 14,707 B) uploaded, deployed and exercised live on Stellar Testnet Protocol 30 (`24` transactions verified)
-- Soroban Testnet RPC retains ~120,959 ledgers (~7 days); `verify_judges.sh` dynamically reads `evidence/testnet/proof.json`, verifies all 24 transactions on Soroban RPC (plus deep XDR check on `workerATxHash`), falls back to Horizon Testnet (`horizon-testnet.stellar.org/transactions/<hash>`), and reports `SKIPPED` (never `PASS` or false `FAIL`) if both endpoints have expired or Testnet resets or `AEGISPQ_OFFLINE=1` is set.
+- Soroban Testnet RPC retains recent ledgers (~24h–7d depending on node pruning); `verify_judges.sh` dynamically reads `evidence/testnet/proof.json`, verifies committed metadata (`settle_invoice` + `vault`) and all 24 transactions on Soroban RPC (with fail-closed deep envelope XDR + fee check on `workerATxHash`), falls back to Horizon Testnet (`horizon-testnet.stellar.org/transactions/<hash>`), and reports `SKIPPED` (never `PASS` or false `FAIL`) if both endpoints have pruned/reset or `AEGISPQ_OFFLINE=1` is set.
 
 ## Live Testnet proof (Stellar Protocol 30)
 
@@ -100,7 +105,7 @@ Executed against `https://soroban-testnet.stellar.org` (`protocolVersion: 30`, l
 |------|-------------|---------------------|
 | `aegis-fleet` (CAP-85 manager) | `CDMSA3WFCFT6RASDT4AIOR3VXZWYBDEEEZFL7SGZ5U2TEDG64K6HPT73` | [`ada9bf5b...035c73`](https://stellar.expert/explorer/testnet/contract/CDMSA3WFCFT6RASDT4AIOR3VXZWYBDEEEZFL7SGZ5U2TEDG64K6HPT73) |
 | `aegis-merchant` (receipt book) | `CA3NIE4QINEHUC7GKBIQTBJK5SCCYAMGZNLKTMXY5Q3BYGUUHQJOPBHS` | [`7a6eb156...33ddc`](https://stellar.expert/explorer/testnet/contract/CA3NIE4QINEHUC7GKBIQTBJK5SCCYAMGZNLKTMXY5Q3BYGUUHQJOPBHS) |
-| `aegis-vault` v1 (`ExternalRef`) | `CCOP2NJKCCWOI737QR4JZIQJMELPZVSKF2CJMXVLYNFTDCUBERG6X55A` | [`1fc2e99b...7a2c6a`](https://stellar.expert/explorer/testnet/contract/CCOP2NJKCCWOI737QR4JZIQJMELPZVSKF2CJMXVLYNFTDCUBERG6X55A) |
+| `aegis-vault` v1 (`ExternalRef`) | `CCOP2NJKCCWOI737QR4JZIQJMELPZVSKF2CJMXVLYNFTDCUBERG6X55A` | [`1fc2e99b...7a2c6a`](https://stellar.expert/explorer/testnet/contract/CCOP2NJKCCWOI737QR4JZIQJMELPZVSKF2CJMXVLYNFTDCUBERG6X55A) -> `c9681981...bff904` (after CAP-85 upgrade: `aegis_vault.wasm` + `aegispq-v2` custom section) |
 | `aegis-vault` v2 (`Pinned` opt-out) | `CAIZSX5P3PLGC4URWN63FHF7EDAFESIGOLW5DOMTWO42TIVI46XLDLIS` | [`1fc2e99b...7a2c6a`](https://stellar.expert/explorer/testnet/contract/CAIZSX5P3PLGC4URWN63FHF7EDAFESIGOLW5DOMTWO42TIVI46XLDLIS) |
 | Native XLM SAC | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) |
 
@@ -178,7 +183,8 @@ second distinct invoice. The TypeScript mirror reaches the same verdict in
 - `packages/sdk` — 47 vitest tests, including ML-DSA 44/65/87 roundtrips, the
   pinned domain vector, the auth-message vector, muxed `None` vs `0`, duplicate
   receipts, `SessionFrozen` vs `AlreadyPaid` error ordering, `SessionNotFound` missing-session handling, unfunded-source RPC read simulation, and Ed25519 verification of owner authorization entries.
-- `packages/cli` — 11 tests, `packages/mcp` — 13 tests, `apps/web` — 5 tests.
+- `packages/cli` — 15 tests (`dry-run` incl. `W...` decoding, unfunded `inspect`/`receipt`), `packages/mcp` — 14 tests (merchant-scoped receipts), `apps/web` — 5 tests.
+- Revoking a session blocks all delegate settlements immediately and cannot be undone via `freeze_session`; granting new delegate access requires a fresh root AND-mode `register_session` call.
 - `evidence/local/verification.json` — machine-readable record of the commands
   and their real output. A SKIPPED item is an environment gap, never a pass.
 

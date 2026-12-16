@@ -60,8 +60,8 @@ parses `docs/THREAT_MODEL.md` and fails if a named Rust test function is absent.
 
 ```
 npm test -w @aegispq/sdk    # 6 files, 47 tests
-npm test -w @aegispq/cli    # 1 file, 11 tests
-npm test -w @aegispq/mcp    # 1 file, 13 tests
+npm test -w @aegispq/cli    # 1 file, 15 tests
+npm test -w @aegispq/mcp    # 1 file, 14 tests
 npm test -w @aegispq/web    # 1 file, 5 tests
 ```
 
@@ -164,7 +164,8 @@ aegispq receipt --merchant C... --vault C... --invoice 1 --state state.json
 
 ## Edge cases and risks
 
-- **Live Testnet contracts & RPC retention.** Deployed contracts run on Stellar Testnet with zero-value Testnet XLM. Soroban Testnet RPC retains ~120,959 ledgers (~7 days) and Testnet resets periodically; `./tests/verify_judges.sh` and `scripts/collect-evidence.mjs` verify `evidence/testnet/proof.json` locally first, then dynamically look up all 24 committed transactions on Soroban Testnet RPC (plus a fail-closed deep envelope and fee verification on `workerATxHash`) with automatic Horizon Testnet archival fallback (`https://horizon-testnet.stellar.org`), reporting `SKIPPED` (never `PASS` or false `FAIL`) if both endpoints report `NOT_FOUND`/404, are unreachable, or `AEGISPQ_OFFLINE=1` is set.
+- **Live Testnet contracts & RPC retention.** Deployed contracts run on Stellar Testnet with zero-value Testnet XLM. Soroban Testnet RPC retains recent ledgers (~24h–7d depending on node pruning) and Testnet resets periodically; `./tests/verify_judges.sh` and `scripts/collect-evidence.mjs` verify `evidence/testnet/proof.json` locally first (including `fn === "settle_invoice"` and `contract === vault` on `workerATxHash`), then dynamically look up all 24 committed transactions on Soroban Testnet RPC (plus a fail-closed deep envelope and fee verification on `workerATxHash`) with automatic Horizon Testnet archival fallback (`https://horizon-testnet.stellar.org`), reporting `SKIPPED` (never `PASS` or false `FAIL`) if both endpoints report `NOT_FOUND`/404, are unreachable, or `AEGISPQ_OFFLINE=1` is set.
+- **Upgrade WASM provenance.** In `scripts/testnet_prove.mjs` (`aegis_vault_v2_upgrade.wasm`, SHA-256 `c9681981...bff904`), the v2 upgrade artifact is deterministically derived in-script by appending custom section `aegispq-v2` to the compiled release `aegis_vault.wasm` (`1fc2e99b...7a2c6a`), proving CAP-85 upgrade execution end-to-end without maintaining a duplicate contract crate.
 - **Self-check & host clock offset.** `node scripts/testnet_prove.mjs --self-check` validates `SimulationResult` error-code parsing across both single-line and multi-line formats. Committed `evidence/testnet/proof.json` `generatedAt` (`2026-12-14T21:20:07.808Z`) is host-local from an unsynchronized runner clock and is non-authoritative: comparing against Horizon ledger `6251914` (`execute_upgrade`, `closed_at: 2026-12-14T21:20:23Z`, after `propose_upgrade` ledger `6251911` `closed_at: 2026-12-14T21:20:08Z`) implies at least `15.2 s` of lag at generation time (a later sample on that host showed `13.76 s`, attributable to unverified clock drift). The on-chain Horizon `closed_at` ledger timestamps are authoritative.
 - **Offline fixture.** `tests/fixtures/state.json` is Testnet-shaped and marked as a fixture for deterministic CI dry-runs.
 - **Browser mirror.** `apps/web` runs the same `@aegispq/sdk` policy evaluator locally, while the Soroban contract re-checks every condition on-chain.

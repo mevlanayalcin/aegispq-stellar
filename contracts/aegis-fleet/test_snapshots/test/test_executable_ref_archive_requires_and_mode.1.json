@@ -13,12 +13,22 @@
     [],
     [],
     [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
     []
   ],
   "ledger": {
     "protocol_version": 30,
     "sequence_number": 100,
-    "timestamp": 1700000000,
+    "timestamp": 1700003600,
     "network_id": "0202020202020202020202020202020202020202020202020202020202020202",
     "base_reserve": 0,
     "min_persistent_entry_ttl": 4096,
@@ -55,6 +65,63 @@
                           },
                           {
                             "bytes": "26181796188d57c2b11ce034884bb1b47d15c744d5abf65642c49e425dc8b344"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
+                            "symbol": "Nonce"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "u64": "4"
+                      }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
+                            "symbol": "Proposal"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "map": [
+                          {
+                            "key": {
+                              "symbol": "executed"
+                            },
+                            "val": {
+                              "bool": true
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "proposed_at"
+                            },
+                            "val": {
+                              "u64": "1700000000"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "tag"
+                            },
+                            "val": {
+                              "string": "aegis-vault-v1"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "wasm_hash"
+                            },
+                            "val": {
+                              "bytes": "b471e45310b0babe91577e8999cae7626a863cd3810c43c16e43325c0c2d5bcb"
+                            }
                           }
                         ]
                       }

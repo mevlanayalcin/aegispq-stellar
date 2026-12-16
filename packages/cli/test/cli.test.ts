@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Address, Networks, StrKey, TransactionBuilder, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { encodeMuxedContract } from "@aegispq/sdk";
 import { describe, expect, it } from "vitest";
 import { parseArgs, UsageError } from "../src/args.js";
 import { dispatch } from "../src/index.js";
@@ -202,6 +203,101 @@ describe("dry run", () => {
     ]);
     expect(result.payload).toMatchObject({ allowed: false, code: "AmountMismatch" });
   });
+
+  it("decodes a valid W... muxed destination matching invoice and merchant", async () => {
+    const validMerchant = StrKey.encodeContract(Buffer.alloc(32, 2));
+    const path = stateFile({
+      invoices: [
+        {
+          merchant: validMerchant,
+          invoiceId: "2",
+          token: TOKEN,
+          amount: "20000000",
+          deadline: "1700086400",
+          agents: [WORKER],
+          status: "Approved",
+          paidAt: "0",
+        },
+      ],
+      sessions: [
+        {
+          delegate: WORKER,
+          perTxCap: "20000000",
+          epochLimit: "100000000",
+          windowStart: "1700000000",
+          windowSpent: "20000000",
+          allowedTokens: [TOKEN],
+          allowedDestinations: [validMerchant],
+          expiryLedger: 10000,
+          frozen: false,
+          revoked: false,
+        },
+      ],
+    });
+    const result = await dispatch([
+      "dry-run",
+      "--state",
+      path,
+      "--worker",
+      WORKER,
+      "--merchant",
+      encodeMuxedContract(validMerchant, 2n),
+      "--invoice",
+      "2",
+      "--amount",
+      "20000000",
+      "--json",
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(result.payload).toMatchObject({ allowed: true, remainingAfter: "60000000" });
+  });
+
+  it("denies W... muxed destination with mismatched invoice id", async () => {
+    const validMerchant = StrKey.encodeContract(Buffer.alloc(32, 2));
+    const result = await dispatch([
+      "dry-run",
+      "--state",
+      stateFile(),
+      "--worker",
+      WORKER,
+      "--merchant",
+      encodeMuxedContract(validMerchant, 99n),
+      "--invoice",
+      "2",
+      "--amount",
+      "20000000",
+      "--json",
+    ]);
+    expect(result.exitCode).toBe(1);
+    expect(result.payload).toMatchObject({
+      allowed: false,
+      code: "MuxedIdMismatch",
+      numeric: 28,
+    });
+  });
+
+  it("denies a malformed W... muxed destination", async () => {
+    const result = await dispatch([
+      "dry-run",
+      "--state",
+      stateFile(),
+      "--worker",
+      WORKER,
+      "--merchant",
+      "WINVALIDMUXEDADDRESS",
+      "--invoice",
+      "2",
+      "--amount",
+      "20000000",
+      "--json",
+    ]);
+    expect(result.exitCode).toBe(1);
+    expect(result.payload).toMatchObject({
+      allowed: false,
+      code: "NotAMuxedContractStrkey",
+      numeric: 39,
+    });
+  });
 });
 
 describe("receipts", () => {
@@ -220,6 +316,24 @@ describe("receipts", () => {
     ]);
     expect(result.exitCode).toBe(0);
     expect(result.payload).toMatchObject({ amount: "20000000" });
+  });
+
+  it("returns no receipt when queried with a mismatched merchant in offline state", async () => {
+    const otherMerchant = StrKey.encodeContract(Buffer.alloc(32, 9));
+    const result = await dispatch([
+      "receipt",
+      "--merchant",
+      otherMerchant,
+      "--vault",
+      CONTRACT,
+      "--invoice",
+      "1",
+      "--state",
+      stateFile(),
+      "--json",
+    ]);
+    expect(result.exitCode).toBe(1);
+    expect(result.payload).toEqual({ receipt: null });
   });
 
   it("rejects a bundle with two debits for one invoice", async () => {

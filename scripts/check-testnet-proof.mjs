@@ -114,6 +114,14 @@ export function verifyOfflineIntegrity() {
     settleRecord.ledger === vs.workerALedger,
     `workerATxHash ledger mismatch: verticalSlice=${vs.workerALedger} transactions=${settleRecord.ledger}`,
   );
+  assert(
+    settleRecord.fn === "settle_invoice",
+    `workerATxHash fn mismatch: expected settle_invoice, got ${String(settleRecord.fn)}`,
+  );
+  assert(
+    settleRecord.contract === vs.vault,
+    `workerATxHash contract mismatch: verticalSlice=${vs.vault} transactions=${String(settleRecord.contract)}`,
+  );
   if (vs.workerAFeeStroops !== undefined) {
     assert(
       String(settleRecord.feeStroops) === String(vs.workerAFeeStroops),

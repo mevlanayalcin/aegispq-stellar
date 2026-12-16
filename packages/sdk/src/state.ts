@@ -41,6 +41,7 @@ export interface SessionRecord {
 
 export interface ReceiptRecord {
   payerVault: string;
+  merchant?: string;
   invoiceId: string;
   token: string;
   amount: string;

@@ -349,6 +349,25 @@ describe("MCP tools", () => {
       receipt: { amount: "20000000" },
     });
   });
+
+  it("rejects get_receipt when merchant does not match offline state", async () => {
+    const otherMerchant = StrKey.encodeContract(Buffer.alloc(32, 9));
+    const response = await handleRequest(
+      {
+        jsonrpc: "2.0",
+        id: 81,
+        method: "tools/call",
+        params: {
+          name: "get_receipt",
+          arguments: { merchant: otherMerchant, vault: CONTRACT, invoiceId: "1" },
+        },
+      },
+      context(),
+    );
+    const result = response?.result as { content: Array<{ text: string }>; isError: boolean };
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]!.text)).toEqual({ receipt: null });
+  });
 });
 
 describe("stdio framing", () => {

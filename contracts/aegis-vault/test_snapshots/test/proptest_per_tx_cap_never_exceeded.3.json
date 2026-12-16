@@ -130,7 +130,7 @@
                   "address": "CAYIPMU3AJSLOKQJ3KQA45OW2NK5LWVR46HW6SOZAJIX4MSJTIE76YTG"
                 },
                 {
-                  "i128": "25000105"
+                  "i128": "30633463"
                 },
                 {
                   "u64": "1700086400"
@@ -335,7 +335,7 @@
                       "symbol": "amount"
                     },
                     "val": {
-                      "i128": "25000105"
+                      "i128": "30633463"
                     }
                   },
                   {
